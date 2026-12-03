@@ -135,7 +135,9 @@ final class Kernel
     private function renderer(): Renderer
     {
         return $this->renderer ??= new Renderer($this->db, $this->publication, $this->routes, (string) $this->config->require('var_dir'),
-            $this->config->experimental(), (bool) $this->config->get('template_auto_reload', false), null, $this->images, $this->videos);
+            $this->config->experimental(), (bool) $this->config->get('template_auto_reload', false), null, $this->images, $this->videos,
+            // the document root, where a page's Prastora core lies: public_dir, else the folder of the built pages' cache_dir
+            new \Ramonak\Render\FirstPaint((string) $this->config->get('public_dir', dirname((string) $this->config->require('cache_dir')))));
     }
 
     public function handle(Request $request): Response

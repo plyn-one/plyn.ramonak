@@ -62,6 +62,8 @@
 "file:src/OperationError.php" = "a refusal: a stable code and a sentence"
 "file:src/Render/PageCache.php" = "built pages: written atomically as files, removed by what they were made from"
 "file:src/Render/Renderer.php" = "renders a published item with its template and the SEO head; items() and path() for templates; records what a page is made from; the people the site describes (site.json schema.people) as one person by @id wherever they are named, in full on the page about them"
+"file:src/Render/FirstPaint.php" = "a page's first paint without waiting for its Prastora core: the link a template marks data-prastora-inline becomes the core's rules the page can use, chosen from the index beside the core (Prastora subset.mjs, core*.rules.json), with the whole core linked for print and let in by Prastora's full.js; public_dir, else the folder of cache_dir, is where the core lies"
+"file:tests/FirstPaintTest.php" = "a page's first-paint rules: only what the page can use, in the core's order and wrappers, the whole core kept in its place for print with full.js, and no change without a mark or an index or outside the site"
 "file:src/Render/Sitemap.php" = "sitemap.xml with hreflang, and robots.txt; closed on an experimental installation"
 "file:src/Render/TemplateWatch.php" = "the templates a page is made with, the site's and the framework's: their fingerprint names the compiled templates, and once it changes the built pages of the site are removed; the job runner checks it every minute"
 "file:src/Site.php" = "one site: its languages, domains and declared kinds"

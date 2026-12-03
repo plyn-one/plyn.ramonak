@@ -33,6 +33,7 @@ final class Renderer
         private ?Indexing $indexing = null,
         private ?\Ramonak\Media\Images $images = null,
         private ?\Ramonak\Media\Videos $videos = null,
+        private ?FirstPaint $firstPaint = null,
     ) {
         $this->indexing ??= new Indexing($db);
     }
@@ -71,6 +72,10 @@ final class Renderer
         }
         if ($this->images !== null) {
             $html = $this->images->rewrite($html, $site->id, $lang, self::imageSizes($site));
+        }
+        // last, when the page holds everything it will: its Prastora core's first-paint rules inline (FirstPaint)
+        if ($this->firstPaint !== null) {
+            $html = $this->firstPaint->rewrite($html);
         }
         return ['html' => $html, 'deps' => array_keys($this->deps)];
     }
