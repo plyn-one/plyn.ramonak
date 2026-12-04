@@ -94,6 +94,8 @@ kola = "usie"
 "file:migrations/004-search.sql" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Index.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Text.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Search/Russian.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Search/English.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Belarusian.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Mcp.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/SearchTest.php" = { faza = "ściah", rola = "prajava" }

@@ -59,7 +59,12 @@ final class Index
     {
         $sites = [];
         foreach ($this->db->all('SELECT site_key FROM site') as $row) {
-            $site = $this->sites->byKey((string) $row['site_key']);
+            try {
+                $site = $this->sites->byKey((string) $row['site_key']);
+            } catch (\Throwable) {
+                // a site whose declaration cannot be read does not stop the search of the others (nor jobs:run)
+                continue;
+            }
             if ($site !== null && self::declared($site) !== null) {
                 $sites[$site->id] = $site;
             }
@@ -177,21 +182,36 @@ final class Index
         if ($this->db->driver === 'mysql') {
             $q = implode(' ', $stems);
             $scope = $lang === null ? '' : ' AND lang = ?';
-            $rows = $this->db->all('SELECT id, MATCH(title_terms) AGAINST(?) * ' . self::TITLE_WEIGHT . ' + MATCH(terms) AGAINST(?) AS score FROM search_doc
+            $rows = $this->db->all('SELECT id, kind, MATCH(title_terms) AGAINST(?) * ' . self::TITLE_WEIGHT . ' + MATCH(terms) AGAINST(?) AS score FROM search_doc
                 WHERE site_id = ?' . $scope . ' AND (MATCH(terms) AGAINST(?) OR MATCH(title_terms) AGAINST(?)) ORDER BY score DESC, id LIMIT ' . self::CANDIDATES,
                 array_merge([$q, $q, $site->id], $lang === null ? [] : [$lang], [$q, $q]));
-            return array_column(array_map(fn ($r) => [(int) $r['id'], (float) $r['score']], $rows), 1, 0);
+            return self::boosted($site, array_map(fn ($r) => [(int) $r['id'], (string) $r['kind'], (float) $r['score']], $rows));
         }
         // FTS5: bm25() is lower for a better match
         $match = implode(' OR ', array_map(fn ($s) => '"' . str_replace('"', '', $s) . '"', $stems));
         $scores = [];
         foreach (['search_terms' => 1.0, 'search_title' => self::TITLE_WEIGHT] as $table => $weight) {
-            $rows = $this->db->all("SELECT f.rowid AS id, bm25({$table}) AS rank FROM {$table} f JOIN search_doc d ON d.id = f.rowid
+            $rows = $this->db->all("SELECT f.rowid AS id, d.kind, bm25({$table}) AS rank FROM {$table} f JOIN search_doc d ON d.id = f.rowid
                 WHERE {$table} MATCH ? AND d.site_id = ?" . ($lang === null ? '' : ' AND d.lang = ?') . ' ORDER BY rank LIMIT ' . self::CANDIDATES,
                 array_merge([$match, $site->id], $lang === null ? [] : [$lang]));
             foreach ($rows as $r) {
-                $scores[(int) $r['id']] = ($scores[(int) $r['id']] ?? 0.0) - (float) $r['rank'] * $weight;
+                $scores[(int) $r['id']] = [(int) $r['id'], (string) $r['kind'], ($scores[(int) $r['id']][2] ?? 0.0) - (float) $r['rank'] * $weight];
             }
+        }
+        return self::boosted($site, array_values($scores));
+    }
+
+    /**
+     * Scores weighed by the kind of each page (site.json search.boost, kind => factor, 1 by default), best first.
+     * @param list<array{int,string,float}> $rows id, kind, score
+     * @return array<int,float>
+     */
+    private static function boosted(Site $site, array $rows): array
+    {
+        $boost = (array) (self::declared($site)['boost'] ?? []);
+        $scores = [];
+        foreach ($rows as [$id, $kind, $score]) {
+            $scores[$id] = $score * (is_numeric($boost[$kind] ?? null) ? (float) $boost[$kind] : 1.0);
         }
         arsort($scores);
         return array_slice($scores, 0, self::CANDIDATES, true);
@@ -199,13 +219,19 @@ final class Index
 
     /**
      * A page of results: the documents' titles, addresses and a passage around the words found, with the words marked.
-     * @return array{query:string, total:int, page:int, pages:int, per_page:int, results:list<array<string,mixed>>}
+     * @return array{query:string, total:int, page:int, pages:int, per_page:int, wider:bool, results:list<array<string,mixed>>}
      */
     public function search(Site $site, ?string $lang, string $query, int $page = 1, int $perPage = 10): array
     {
         $query = trim(mb_substr($query, 0, 200));
         $perPage = max(1, min(50, $perPage));
         $ranked = $query === '' ? [] : $this->rank($site, $lang, $query);
+        // nothing in the reader's language: the other languages of the site, said so to the reader (wider)
+        $wider = $ranked === [] && $query !== '' && $lang !== null && count($site->languages) > 1;
+        if ($wider) {
+            $ranked = $this->rank($site, null, $query);
+            $wider = $ranked !== [];
+        }
         $total = count($ranked);
         $pages = max(1, (int) ceil($total / $perPage));
         $page = max(1, min($page, $pages));
@@ -226,7 +252,7 @@ final class Index
                 'url' => $site->url((string) $d['path']), 'lang' => (string) $d['lang'], 'kind' => (string) $d['kind'],
                 'snippet' => self::snippet((string) $d['body'], $stems), 'score' => round($ranked[$id], 4)];
         }
-        return ['query' => $query, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per_page' => $perPage, 'results' => $results];
+        return ['query' => $query, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per_page' => $perPage, 'wider' => $wider, 'results' => $results];
     }
 
     /** @return array{title:string, path:string, url:string, lang:string, kind:string, text:string}|null what the index holds of a page */

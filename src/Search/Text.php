@@ -3,12 +3,10 @@ declare(strict_types=1);
 
 namespace Ramonak\Search;
 
-use Wamania\Snowball\Stemmer\English;
-use Wamania\Snowball\Stemmer\Russian;
-
 /**
  * The text of a page as search reads it: the words of its fields, and each word reduced to its stem, so that a word is
- * found in any of its forms. Russian and English by Snowball; Belarusian, which Snowball has not, by its endings; a
+ * found in any of its forms. Russian by Snowball (Russian.php), English by the first step of Porter2 (English.php),
+ * Belarusian, which Snowball has not, by its endings (Belarusian.php); a
  * word of another script by its own language's rules (Latin by English, Cyrillic by Russian unless the page is Belarusian);
  * anything else as it is.
  */
@@ -18,8 +16,6 @@ final class Text
     private const TYPES = ['text', 'html', 'textarea', 'markdown'];
     public const BODY_LIMIT = 100000;
 
-    private static ?Russian $russian = null;
-    private static ?English $english = null;
     /** @var array<string,string> */
     private static array $memo = [];
 
@@ -98,10 +94,10 @@ final class Text
         }
         $stem = match (true) {
             preg_match('~\p{N}~u', $word) === 1 || mb_strlen($word) < 3 => $word,
-            preg_match('~^[a-z]+$~', $word) === 1 => (self::$english ??= new English())->stem($word),
+            preg_match('~^[a-z]+$~', $word) === 1 => English::stem($word),
             preg_match('~^[\p{Cyrillic}]+$~u', $word) !== 1 => $word,
             $lang === 'be' || preg_match('~[ўі]~u', $word) === 1 => Belarusian::stem($word),
-            default => (self::$russian ??= new Russian())->stem($word),
+            default => Russian::stem($word),
         };
         return self::$memo[$key] = $stem;
     }

@@ -10,6 +10,8 @@ use Ramonak\Http\Response;
 use Ramonak\Kernel;
 use Ramonak\Operation\Actor;
 use Ramonak\Search\Belarusian;
+use Ramonak\Search\English;
+use Ramonak\Search\Russian;
 use Ramonak\Search\Text;
 use Ramonak\Site;
 
@@ -81,8 +83,27 @@ final class SearchTest extends TestCase
         $this->assertSame(['/interpol'], array_column($this->k->search->search($this->site, 'ru', 'интерпол служебное')['results'], 'path'),
             'comments and scripts are not text');
         $this->assertSame(0, $this->k->search->search($this->site, 'ru', 'примере')['total'], 'an excluded kind is not searched');
-        $this->assertSame(0, $this->k->search->search($this->site, 'en', 'экстрадиция')['total'], 'a language finds its own pages');
+        $wider = $this->k->search->search($this->site, 'en', 'экстрадиция');
+        $this->assertTrue($wider['wider'], 'nothing in English: the other languages, said so');
+        $this->assertSame(2, $wider['total']);
+        $this->page('extradition-en', '/en/extradition', ['title' => 'Extradition'], 'page', 'en');
+        $this->k->search->sync();
+        $own = $this->k->search->search($this->site, 'en', 'extradition');
+        $this->assertSame([false, ['/en/extradition']], [$own['wider'], array_column($own['results'], 'path')], 'a language finds its own pages first');
         $this->assertSame(0, $this->k->search->search($this->site, 'ru', '')['total']);
+    }
+
+    public function testTheSiteWeighsItsKinds(): void
+    {
+        $this->fixture();
+        $this->page('news-1', '/news-1', ['title' => 'Интерпол сегодня', 'body' => '<p>Интерпол, Интерпол и розыск.</p>'], 'news');
+        $this->k->search->sync();
+        $this->assertSame('/news-1', $this->k->search->search($this->site, 'ru', 'интерпол сегодня')['results'][0]['path']);
+        $declaration = json_decode((string) file_get_contents(dirname(__DIR__) . '/examples/sites/example/site.json'), true);
+        $declaration['search']['boost'] = ['page' => 1000];
+        $site = new Site($this->site->id, $this->site->key, $this->site->defaultLanguage, $this->site->indexable, $this->site->languages,
+            $this->site->domains, $declaration, $this->site->dir);
+        $this->assertSame('/interpol', $this->k->search->search($site, 'ru', 'интерпол')['results'][0]['path'], 'search.boost lifts a kind');
     }
 
     public function testTheIndexFollowsPublicationsMovesAndRemovals(): void
@@ -166,6 +187,16 @@ final class SearchTest extends TestCase
         $this->assertSame(Belarusian::stem('экстрадыцыя'), Belarusian::stem('экстрадыцыі'));
         $this->assertSame(Belarusian::stem('вышук'), Belarusian::stem('вышуку'));
         $this->assertSame(Text::stem('экстрадиция', 'ru'), Text::stem('экстрадиции', 'ru'));
+        // the stems Snowball gives for Russian
+        foreach (['экстрадиция' => 'экстрадиц', 'розыска' => 'розыск', 'международного' => 'международн', 'адвокатское' => 'адвокатск',
+            'уведомление' => 'уведомлен', 'интерполу' => 'интерпол', 'защититься' => 'защит', 'бывшего' => 'бывш', 'красивейший' => 'красив',
+            'нравственность' => 'нравствен', 'задержанный' => 'задержа', 'ёлки' => 'елк'] as $word => $stem) {
+            $this->assertSame($stem, Russian::stem($word), $word);
+        }
+        foreach (['extraditions' => 'extradition', 'detained' => 'detain', 'running' => 'run', 'companies' => 'compani', 'asylum' => 'asylum',
+            'notices' => 'notice', 'agreed' => 'agree'] as $word => $stem) {
+            $this->assertSame($stem, English::stem($word), $word);
+        }
         $this->assertSame(Text::stem('extradition', 'ru'), Text::stem('extraditions', 'en'), 'a Latin word by English rules on any page');
         $this->assertSame(['ее', 'елка', '2026'], Text::words('Её ёлка 2026'));
         $text = Text::ofFields(['title' => 'T', 'body' => '<p>One&nbsp;two</p><p>three</p>', 'source_url' => 'https://x.test/', 'date' => '2026-01-01', 'author' => 'Anna'],
