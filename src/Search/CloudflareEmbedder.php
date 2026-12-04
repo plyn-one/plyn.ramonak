@@ -10,20 +10,20 @@ namespace Ramonak\Search;
  */
 final class CloudflareEmbedder implements Embedder
 {
-    public function __construct(private string $account, private string $key, private string $model = '@cf/baai/bge-m3', private int $timeout = 30) {}
+    public function __construct(private string $account, private string $key, private string $model = '@cf/baai/bge-m3') {}
 
     public function model(): string
     {
         return $this->model;
     }
 
-    public function embed(array $texts): array
+    public function embed(array $texts, int $timeout = 30): array
     {
         if ($texts === []) {
             return [];
         }
         $ch = curl_init('https://api.cloudflare.com/client/v4/accounts/' . rawurlencode($this->account) . '/ai/run/' . $this->model);
-        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => $this->timeout,
+        curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => min(5, $timeout), CURLOPT_TIMEOUT => $timeout,
             CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $this->key, 'Content-Type: application/json'],
             CURLOPT_POSTFIELDS => json_encode(['text' => array_values($texts)], JSON_UNESCAPED_UNICODE)]);
         $raw = curl_exec($ch);

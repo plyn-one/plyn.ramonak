@@ -20,7 +20,7 @@ final class Meaning
     private const BATCH = 24;
 
     /**
-     * @param array{min_similarity?:float, per_minute?:int, daily_queries?:int} $limits
+     * @param array{min_similarity?:float, within?:float, per_minute?:int, daily_queries?:int} $limits
      */
     public function __construct(private Db $db, private Embedder $embedder, private array $limits = []) {}
 
@@ -134,7 +134,9 @@ final class Meaning
             usort($rows, fn ($a, $b) => $b['similarity'] <=> $a['similarity']);
             $rows = array_slice($rows, 0, $k);
         }
-        $min = (float) ($this->limits['min_similarity'] ?? 0.5);
+        // a model's similarities lie close together: a page counts when it is near enough by itself and not far behind the best
+        $best = $rows === [] ? 0.0 : max(array_column($rows, 'similarity'));
+        $min = max((float) ($this->limits['min_similarity'] ?? 0.5), $best - (float) ($this->limits['within'] ?? 0.08));
         $docs = [];
         $passages = [];
         foreach ($rows as $r) {
@@ -167,7 +169,8 @@ final class Meaning
             return null;
         }
         try {
-            $vector = $this->embedder->embed([$query])[0] ?? null;
+            // a visitor waits for this one: a model slower than a few seconds leaves the query to the words
+            $vector = $this->embedder->embed([$query], 3)[0] ?? null;
         } catch (\Throwable) {
             return null;
         }

@@ -191,6 +191,12 @@ reader's language looks in the others and says so (`wider`).
   head and in `X-Robots-Tag`, as anyone can make a results page say anything. Templates find the address in
   `site.search.path`.
 - Every page of such a site names `/opensearch.xml`, so a browser can add the search.
+- By meaning, where `shared/config.php` has `search_embeddings` (`provider` cloudflare, `account`, `key` or `key_file`,
+  `model`, default `@cf/baai/bge-m3`; `limits`: `min_similarity` 0.5, `within` 0.08, `per_minute` 20 per address,
+  `daily_queries` 3000): every document in passages of about 700 characters with the model's embeddings (`search:embed`,
+  and `jobs:run` 40 documents a run), MariaDB's `VECTOR` with a cosine index from 11.7. The pages nearest in meaning join
+  those found by words by reciprocal rank fusion; a page found only by meaning shows its nearest passage. A query's
+  embedding is kept; past a limit, or when the model is slower than 3 s, the words answer alone.
 - `/_ramonak/mcp` is a stateless, read-only Model Context Protocol server over Streamable HTTP with `search_site` and
   `read_page`: an agent sees what a visitor sees. Queries may go to outside services by the owner's decision of
   2026-12-04; the site sends no visitor's address or cookies with them.

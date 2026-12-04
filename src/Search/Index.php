@@ -269,7 +269,7 @@ final class Index
 
     /**
      * The pages found by words and, with a Meaning, by meaning, merged by reciprocal rank fusion (1 / (60 + rank) from each
-     * order) and weighed by kind; $passages gets the passage nearest in meaning of each page found so.
+     * order), the words weighed by kind; $passages gets the passage nearest in meaning of each page found so.
      * @return array<int,float>
      */
     private function fused(Site $site, ?string $lang, string $query, string $client, array &$passages): array
@@ -280,8 +280,8 @@ final class Index
             return $words;
         }
         $passages = $near['passages'] + $passages;
-        $kinds = array_column($this->db->all('SELECT id, kind FROM search_doc WHERE id IN (' . implode(',', array_map('intval', array_keys($near['docs']))) . ')'), 'kind', 'id');
-        $meaning = self::boosted($site, array_map(fn ($id, $similarity) => [(int) $id, (string) ($kinds[$id] ?? ''), $similarity], array_keys($near['docs']), $near['docs']));
+        // the meaning keeps its own order: a model's similarity already says what a page is about, a kind's weight would only blur it
+        $meaning = $near['docs'];
         $scores = [];
         foreach ([$words, $meaning] as $order) {
             $rank = 0;

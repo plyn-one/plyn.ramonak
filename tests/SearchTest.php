@@ -222,7 +222,7 @@ final class SearchTest extends TestCase
             {
                 return 'test';
             }
-            public function embed(array $texts): array
+            public function embed(array $texts, int $timeout = 30): array
             {
                 $this->asked += count($texts);
                 return array_map(function (string $t): array {
