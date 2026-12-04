@@ -49,6 +49,60 @@ final class FirstPaintTest extends TestCase
         self::assertStringNotContainsString('data-prastora-inline', $html);
     }
 
+    public function testTheSiteStylesKeepOnlyWhatThePageUsesAndLinkTheirWhole(): void
+    {
+        $site = '@property --x{syntax:"<color>";inherits:true;initial-value:red}@layer page{.used{color:red}.unused{color:blue}'
+            . '@media (width <= 50em){.used .inner{margin:0}.used:hover{color:green}}}@keyframes k{to{opacity:0}}';
+        $page = '<!doctype html><html><head><link rel="stylesheet" href="/assets/prastora/abc/core.min.css" data-prastora-inline>'
+            . '<style data-ramonak-subset>' . $site . '</style></head><body><p class="used">One</p></body></html>';
+        $html = (new FirstPaint($this->dir))->rewrite($page);
+        $href = '/_ramonak/css/' . substr(hash('sha256', $site), 0, 20) . '.css';
+        self::assertStringContainsString('<style data-ramonak-site>@property --x{syntax:"<color>";inherits:true;initial-value:red}'
+            . '@layer page{.used{color:red}@media (width <= 50em){.used:hover{color:green}}}@keyframes k{to{opacity:0}}' . "\n"
+            . '</style><link rel="stylesheet" href="' . $href . '" media="print" data-prastora-full>', $html);
+        self::assertStringNotContainsString('.unused', $html);
+        self::assertStringNotContainsString('.inner', $html, 'a rule for what a script may add later comes with the whole');
+        self::assertSame($site, file_get_contents($this->dir . $href), 'the whole, written once by its hash');
+        self::assertSame($html, (new FirstPaint($this->dir))->rewrite($page), 'the same page again is the same');
+        $plain = '<html><head><style data-ramonak-subset>.a{color:red}</style></head><body></body></html>';
+        self::assertSame($plain, (new FirstPaint($this->dir))->rewrite($plain), 'without the core inline there is no full.js to let the whole in');
+    }
+
+    public function testTheIndexOfASiteStylesheetIsPrastoras(): void
+    {
+        $cases = [
+            ':where(nav) :where(a)' => [['t:a', 't:nav']],
+            '.mh-x, #y' => [['c:mh-x'], ['i:y']],
+            '[data-x="1-7"]' => [['a:data-x=1-7']],
+            ':root[data-theme=dark] .s' => [['c:s']],
+            'a:hover, a:focus-visible' => [['t:a']],
+            ':root' => null,
+            '.a:not(.b) > .c' => [['c:a', 'c:c']],
+            ':is(.a, .b) .c' => [['c:a', 'c:c'], ['c:b', 'c:c']],
+            '.mh-header:has(#menu:focus-visible) .mh-button' => [['c:mh-button', 'c:mh-header']],
+            '.назва' => [['c:назва']],
+            'details[open] > summary' => [['t:details', 't:summary']],
+        ];
+        foreach ($cases as $selector => $needs) {
+            self::assertSame($needs, \Ramonak\Render\CssIndex::needsOf($selector), $selector);
+        }
+        $index = \Ramonak\Render\CssIndex::index('/*! head */@layer a,b;@layer a{.x{color:red}@media print{.y{color:blue}}}');
+        self::assertSame(['format' => 1, 'head' => '/*! head */', 'wrappers' => [[], ['@layer a'], ['@layer a', '@media print']],
+            'items' => [[0, '@layer a,b;', null], [1, '.x{color:red}', [['c:x']]], [2, '.y{color:blue}', [['c:y']]]]], $index);
+    }
+
+    public function testThePictureShownFirstIsAskedForFromTheHead(): void
+    {
+        $page = '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>.a{}</style></head><body>'
+            . '<img src="/a.avif" alt="" loading="lazy"><img src="/b.avif" srcset="/b-1.avif 100w, /b-2.avif 200w" sizes="(width > 50em) 30vw, 40vw" fetchpriority="high" alt=""></body></html>';
+        $html = \Ramonak\Render\Renderer::preloadFirstPicture($page);
+        self::assertStringContainsString('<meta name="viewport" content="width=device-width">' . "\n"
+            . '<link rel="preload" as="image" href="/b.avif" type="image/avif" imagesrcset="/b-1.avif 100w, /b-2.avif 200w" imagesizes="(width > 50em) 30vw, 40vw" fetchpriority="high"><style>', $html);
+        self::assertSame($html, \Ramonak\Render\Renderer::preloadFirstPicture($html), 'a page that preloads an image is left as it is');
+        $none = str_replace(' fetchpriority="high"', '', $page);
+        self::assertSame($none, \Ramonak\Render\Renderer::preloadFirstPicture($none));
+    }
+
     public function testWithoutAnIndexOrAMarkTheLinkStays(): void
     {
         $unmarked = '<html><head><link rel="stylesheet" href="/assets/prastora/abc/core.min.css"></head><body><p>x</p></body></html>';

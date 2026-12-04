@@ -19,6 +19,27 @@ final class HtaccessTest extends TestCase
         $this->assertStringContainsString("  RewriteCond %{ENV:REDIRECT_STATUS} ^\$\n  RewriteCond %{THE_REQUEST}", $ht);
     }
 
+    public function testTheHeadersOfSafetyAreTheConfigurations(): void
+    {
+        $ht = Htaccess::render(false);
+        foreach (['X-Content-Type-Options "nosniff"', 'X-Frame-Options "SAMEORIGIN"', 'Referrer-Policy "strict-origin-when-cross-origin"',
+            'Cross-Origin-Opener-Policy "same-origin"', 'Strict-Transport-Security "max-age=31536000"'] as $header) {
+            $this->assertStringContainsString("  Header always set {$header}\n", $ht);
+        }
+        $this->assertStringNotContainsString('Strict-Transport-Security', Htaccess::render(true), 'an experimental installation is not held to https');
+        $config = new \Ramonak\Config(['experimental' => false, 'security_headers' => [
+            'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains', 'Cross-Origin-Opener-Policy' => null]]);
+        $ht = Htaccess::render(false, '_cache', [], $config->securityHeaders());
+        $this->assertStringContainsString('  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"', $ht);
+        $this->assertStringNotContainsString('Cross-Origin-Opener-Policy', $ht);
+        try {
+            (new \Ramonak\Config(['security_headers' => ['X-Evil' => "a\"\nHeader set b"]]))->securityHeaders();
+            $this->fail('a value that would write another line of .htaccess is accepted');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
     public function testAHostIsAnsweredFromItsFolderBeforeTheSite(): void
     {
         $ht = Htaccess::render(false, '_cache', ['stats.example.org' => 'stats']);

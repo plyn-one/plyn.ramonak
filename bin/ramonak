@@ -174,7 +174,7 @@ try {
             break;
         case 'htaccess':
             $file = dirname(__DIR__) . '/public/.htaccess';
-            file_put_contents($file, Htaccess::render($config->experimental(), '_cache', (array) $config->get('host_folders', [])));
+            file_put_contents($file, Htaccess::render($config->experimental(), '_cache', (array) $config->get('host_folders', []), $config->securityHeaders()));
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:

@@ -163,9 +163,20 @@ lastmod, read by crawlers, follows it. A publication can be scheduled (`publicat
 the engines of IndexNow (Bing, Yandex and others) of its addresses; the site serves its key at `/<key>.txt`. One scheme
 (https) and one case (lower) answer every address; the others are 301s.
 
-robots.txt carries Yandex's Clean-param for campaign parameters and blocks no AI crawler; responses carry HSTS (not on an
-experimental installation), nosniff, SAMEORIGIN and a referrer policy; the web server compresses text and gives
-versioned assets a year of cache. Open Graph and Twitter cards come with the head. The operation `seo.audit` lists what a
+robots.txt carries Yandex's Clean-param for campaign parameters and blocks no AI crawler; responses, from PHP and from
+the web server alike, carry HSTS (not on an experimental installation), nosniff, SAMEORIGIN, a referrer policy and a
+window of their own (Cross-Origin-Opener-Policy same-origin): `security_headers` of the configuration changes a value
+or drops one with null (HSTS with includeSubDomains where every host of the domain has https); the web server
+compresses text and gives versioned assets a year of cache. Open Graph and Twitter cards come with the head, and so
+does the reader's saved colour scheme (Prastora's `prastora.theme`), set before the first paint.
+
+A page waits for no stylesheet and asks first for what it shows first. The link of its Prastora core marked
+`data-prastora-inline` becomes the core's rules the page can use, and a `<style data-ramonak-subset>` of the site's own
+styles becomes its rules the page can use, indexed where the page is built (Render\CssIndex, Prastora's index of
+subset.mjs repeated); the whole of each is linked for print and let into the screen by Prastora's full.js, so what a
+script adds later is styled too (Render\FirstPaint). The site writes its styles once, whole; it never sorts them by
+page. An img with `fetchpriority="high"` (from `image(src, {fetchpriority: 'high'})` or by hand) loads at once and is
+preloaded from the head with its srcset and sizes. The operation `seo.audit` lists what a
 search engine would find wrong in what is published: pages no text links to, links that lead nowhere or through a
 redirect, missing, duplicate or overlong titles and descriptions, missing dates, machine translations waiting for review.
 

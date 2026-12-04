@@ -10,6 +10,11 @@ namespace Ramonak\Render;
  * for print, which Prastora's full.js lets into the screen once it has arrived. The choice is Prastora's select() of
  * subset.mjs, repeated here: a rule is kept when everything one of its alternatives names is on the page. Without the
  * index or full.js beside the core the link stays as it is.
+ *
+ * The site's own styles take the same way: a <style data-ramonak-subset> of the page keeps only the rules the page can use
+ * (indexed here by CssIndex, no build step), and the whole of it is written once under _ramonak/css/ of the document root
+ * by its hash and linked for print beside it, so what a script adds later (a video's frame) is styled once full.js lets
+ * it in. Without the core's link of a page, or a document root to write to, the style stays whole.
  */
 final class FirstPaint
 {
@@ -36,13 +41,57 @@ final class FirstPaint
         if ($index === null || $end === false) {
             return $html;
         }
-        $css = self::select($index, self::atoms($html));
+        $atoms = self::atoms($html);
+        $css = self::select($index, $atoms);
         if (stripos($css, '</style') !== false) {
             return $html;
         }
         $html = substr($html, 0, $end) . '<script src="' . $script . '" defer></script>' . substr($html, $end);
-        return substr($html, 0, $at) . '<style data-prastora-core>' . $css . '</style>'
+        $html = substr($html, 0, $at) . '<style data-prastora-core>' . $css . '</style>'
             . '<link rel="stylesheet" href="' . $href . '" media="print" data-prastora-full>' . substr($html, $at + strlen($tag));
+        return $this->siteStyles($html, $atoms);
+    }
+
+    /** Each <style data-ramonak-subset> of the page: the rules the page can use, the whole linked for print beside it. @param array<string,true> $atoms */
+    private function siteStyles(string $html, array $atoms): string
+    {
+        return (string) preg_replace_callback('~<style\b([^>]*)\bdata-ramonak-subset\b([^>]*)>(.*?)</style>~is', function (array $m) use ($atoms): string {
+            $whole = $m[3];
+            $href = $this->written($whole);
+            if ($href === null) {
+                return $m[0];
+            }
+            try {
+                $index = self::$siteIndexes[$href] ??= CssIndex::index($whole);
+            } catch (\InvalidArgumentException) {
+                return $m[0];
+            }
+            $attributes = trim(preg_replace('/\s+/', ' ', $m[1] . $m[2]) ?? '');
+            return '<style' . ($attributes !== '' ? ' ' . $attributes : '') . ' data-ramonak-site>' . self::select($index, $atoms) . '</style>'
+                . '<link rel="stylesheet" href="' . $href . '" media="print" data-prastora-full>';
+        }, $html);
+    }
+
+    /** @var array<string,array<string,mixed>> the index of a site's stylesheet, by the address of its whole */
+    private static array $siteIndexes = [];
+
+    /** The address of the whole stylesheet under _ramonak/css/ of the document root, written once by its hash; null when it cannot be. */
+    private function written(string $css): ?string
+    {
+        $href = '/_ramonak/css/' . substr(hash('sha256', $css), 0, 20) . '.css';
+        $file = rtrim($this->publicDir, '/') . $href;
+        if (!is_file($file)) {
+            if (!is_dir(dirname($file)) && !@mkdir(dirname($file), 0755, true) && !is_dir(dirname($file))) {
+                return null;
+            }
+            $tmp = $file . '.' . bin2hex(random_bytes(4));
+            if (@file_put_contents($tmp, $css) === false || !@rename($tmp, $file)) {
+                @unlink($tmp);
+                return null;
+            }
+            @chmod($file, 0644);
+        }
+        return $href;
     }
 
     /** @return array<string,mixed>|null */

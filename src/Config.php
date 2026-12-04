@@ -42,4 +42,36 @@ final class Config
     {
         return (bool) ($this->values['experimental'] ?? true);
     }
+
+    /**
+     * The headers every answer carries for its safety, from PHP (Kernel) and from the web server for built pages and
+     * files (Htaccess): no sniffing, no framing by others, the referrer cut at other origins, a window of its own
+     * (Cross-Origin-Opener-Policy) and, outside an experimental installation, https only (HSTS). security_headers of the
+     * configuration changes a value or, with null, drops a header, e.g. HSTS with includeSubDomains where every host of
+     * the domain has https.
+     * @return array<string,string>
+     */
+    public function securityHeaders(): array
+    {
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'SAMEORIGIN',
+            'Referrer-Policy' => 'strict-origin-when-cross-origin',
+            'Cross-Origin-Opener-Policy' => 'same-origin',
+        ];
+        if (!$this->experimental()) {
+            $headers['Strict-Transport-Security'] = 'max-age=31536000';
+        }
+        foreach ((array) ($this->values['security_headers'] ?? []) as $name => $value) {
+            if (!preg_match('/^[A-Za-z][A-Za-z0-9-]*$/', (string) $name) || ($value !== null && !preg_match('/^[\x20-\x21\x23-\x7E]*$/', (string) $value))) {
+                throw new \InvalidArgumentException("security_headers: {$name} is not a header with a plain value");
+            }
+            if ($value === null) {
+                unset($headers[$name]);
+            } else {
+                $headers[$name] = (string) $value;
+            }
+        }
+        return $headers;
+    }
 }

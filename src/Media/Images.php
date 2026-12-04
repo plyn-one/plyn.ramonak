@@ -103,7 +103,9 @@ final class Images
         if (!isset($attrs['height']) || $given !== null && !ctype_digit((string) $attrs['height'])) {
             $attrs['height'] = (string) (int) round(($given ?? $w) * $h / max(1, $w));
         }
-        $attrs['loading'] ??= 'lazy';
+        // the picture a page shows first (fetchpriority="high") loads at once; Renderer asks for it from the head too
+        $first = ($attrs['fetchpriority'] ?? '') === 'high';
+        $attrs['loading'] ??= $first ? 'eager' : 'lazy';
         $attrs['decoding'] ??= 'async';
         if (($attrs['alt'] ?? '') === '') {
             $alt = $this->db->value('SELECT alt FROM media_text WHERE media_id = ? AND lang = ?', [$row['id'], $lang]);

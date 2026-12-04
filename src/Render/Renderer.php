@@ -121,11 +121,46 @@ final class Renderer
         if ($this->images !== null) {
             $html = $this->images->rewrite($html, $site->id, $lang, self::imageSizes($site));
         }
+        $html = self::preloadFirstPicture($html);
         // last, when the page holds everything it will: its Prastora core's first-paint rules inline (FirstPaint)
         if ($this->firstPaint !== null) {
             $html = $this->firstPaint->rewrite($html);
         }
         return $html;
+    }
+
+    /**
+     * The picture a page marks as the one it shows first (an img with fetchpriority="high", from image() or written by hand)
+     * is asked for from the head, with its srcset and sizes, before the body is read: the largest paint waits for nothing.
+     * A page that already preloads an image is left as it is.
+     */
+    public static function preloadFirstPicture(string $html): string
+    {
+        $head = stripos($html, '</head>');
+        if ($head === false || preg_match('~<link\b[^>]*\brel\s*=\s*"preload"[^>]*\bas\s*=\s*"image"~i', substr($html, 0, $head))
+            || !preg_match('~<img\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*?\bfetchpriority\s*=\s*"high"(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>~i', $html, $m, 0, $head)) {
+            return $html;
+        }
+        preg_match_all('~([a-zA-Z-]+)\s*=\s*"([^"]*)"~', $m[0], $all, PREG_SET_ORDER);
+        $a = [];
+        foreach ($all as [, $name, $value]) {
+            $a[strtolower($name)] = $value;
+        }
+        if (($a['src'] ?? '') === '' && ($a['srcset'] ?? '') === '') {
+            return $html;
+        }
+        $link = '<link rel="preload" as="image"' . (($a['src'] ?? '') !== '' ? ' href="' . $a['src'] . '"' : '');
+        if (preg_match('~\.(avif|webp)(?:[?#]|$)~i', $a['src'] ?? '', $t)) {
+            $link .= ' type="image/' . strtolower($t[1]) . '"';
+        }
+        if (($a['srcset'] ?? '') !== '') {
+            $link .= ' imagesrcset="' . $a['srcset'] . '"' . (($a['sizes'] ?? '') !== '' ? ' imagesizes="' . $a['sizes'] . '"' : '');
+        }
+        $link .= ' fetchpriority="high">';
+        // right after the charset and viewport, before any style, so it is the first thing the browser asks for
+        $at = preg_match('~<meta\b[^>]*\bname\s*=\s*"viewport"[^>]*>~i', $html, $v, PREG_OFFSET_CAPTURE) && $v[0][1] < $head
+            ? $v[0][1] + strlen($v[0][0]) : (int) strpos($html, '>', (int) stripos($html, '<head')) + 1;
+        return substr($html, 0, $at) . "\n" . $link . substr($html, $at);
     }
 
     /** The size the site declares for the images of its text (site.json media.sizes), as an img's sizes attribute; null for none. */

@@ -14,9 +14,17 @@ namespace Ramonak;
  */
 final class Htaccess
 {
-    /** @param array<string,string> $hostFolders host => folder of the document root */
-    public static function render(bool $experimental, string $cacheDir = '_cache', array $hostFolders = []): string
+    /**
+     * @param array<string,string> $hostFolders host => folder of the document root
+     * @param ?array<string,string> $headers the headers of safety (Config::securityHeaders()), else those of a configuration that sets none
+     */
+    public static function render(bool $experimental, string $cacheDir = '_cache', array $hostFolders = [], ?array $headers = null): string
     {
+        $headers ??= (new Config(['experimental' => $experimental]))->securityHeaders();
+        $safety = '';
+        foreach ($headers as $name => $value) {
+            $safety .= "  Header always set {$name} \"{$value}\"\n";
+        }
         $hosts = '';
         foreach ($hostFolders as $host => $folder) {
             if (!preg_match('/^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/', (string) $host) || !preg_match('/^[a-z0-9][a-z0-9-]{0,62}$/', (string) $folder) || $folder === $cacheDir) {
@@ -27,8 +35,7 @@ final class Htaccess
                 . "  RewriteCond %{HTTP_HOST} ^{$h}\$ [NC]\n  RewriteCond %{REQUEST_URI} !^/{$folder}/\n  RewriteRule ^(.*)\$ {$folder}/\$1 [L]\n"
                 . "  RewriteCond %{ENV:REDIRECT_STATUS} ^\$\n  RewriteCond %{HTTP_HOST} !^{$h}\$ [NC]\n  RewriteRule ^{$folder}(/|\$) - [R=404,L]\n";
         }
-        $robots = $experimental ? "\n<IfModule mod_headers.c>\n  Header always set X-Robots-Tag \"noindex, nofollow\"\n</IfModule>\n"
-            : "\n<IfModule mod_headers.c>\n  Header always set Strict-Transport-Security \"max-age=31536000\"\n</IfModule>\n";
+        $robots = $experimental ? "\n<IfModule mod_headers.c>\n  Header always set X-Robots-Tag \"noindex, nofollow\"\n</IfModule>\n" : '';
         return <<<HT
 # Written by bin/ramonak htaccess; change the configuration and write it again instead of editing it.
 Options -Indexes -MultiViews
@@ -69,10 +76,7 @@ ErrorDocument 404 /index.php
 </IfModule>
 
 <IfModule mod_headers.c>
-  Header always set X-Content-Type-Options "nosniff"
-  Header always set X-Frame-Options "SAMEORIGIN"
-  Header always set Referrer-Policy "strict-origin-when-cross-origin"
-</IfModule>
+{$safety}</IfModule>
 
 <IfModule mod_deflate.c>
   AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml application/xml application/javascript application/json image/svg+xml

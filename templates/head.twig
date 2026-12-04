@@ -1,7 +1,10 @@
-{# The head every page of every site gets from Ramonak: title, description, canonical, languages, robots, its search. A site's
-   layout includes it: {% include '@ramonak/head.twig' %}. #}
+{# The head every page of every site gets from Ramonak: title, description, canonical, languages, robots, its search, and the
+   reader's saved colour scheme before the first paint. A site's layout includes it: {% include '@ramonak/head.twig' %}. #}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{# the colour scheme a reader chose with Prastora's switch (theme.js keeps it under prastora.theme), set before anything is
+   painted, so a page never shows the other scheme first; without a saved choice the system decides #}
+<script>(()=>{try{const t=localStorage.getItem('prastora.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}})()</script>
 <title>{{ seo.title }}</title>
 {% if seo.description %}<meta name="description" content="{{ seo.description }}">
 {% endif %}{% if seo.canonical %}<link rel="canonical" href="{{ seo.canonical }}">

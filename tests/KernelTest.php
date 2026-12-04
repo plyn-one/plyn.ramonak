@@ -488,6 +488,9 @@ final class KernelTest extends TestCase
         $robots = $this->get('/robots.txt')->body;
         $this->assertStringContainsString('Clean-param: utm_source&', $robots);
         $this->assertSame('max-age=31536000', $this->get('/a')->headers['Strict-Transport-Security']);
+        $this->assertSame('same-origin', $this->get('/a')->headers['Cross-Origin-Opener-Policy']);
+        // the head brings the reader's saved colour scheme before the first paint
+        $this->assertStringContainsString("localStorage.getItem('prastora.theme')", $this->get('/a')->body);
         $this->assertStringContainsString('<meta property="og:type" content="website">', $this->get('/a')->body);
     }
 
