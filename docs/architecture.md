@@ -174,6 +174,27 @@ and its Webmaster settings), Yandex's Original texts (closed), keyword density a
 later list pages to the first (each page of a list is its own canonical), FAQ markup for rich results (ended on 7 May
 2026), llms.txt and AI-specific markup.
 
+### Search
+
+A site that declares `search` in `site.json` (`path`, default `search`; `title` per language; `template`, default
+`search.twig`; `exclude`, kinds left out; `boost`, kind => factor; `per_page`) has its own search of what a visitor can
+read. `Search\Index::sync`, run by every `jobs:run` (and `bin/ramonak search:sync`), keeps one document per published
+item in a language in step with publications, routes and removals, so no operation has to remember it; a site whose
+declaration cannot be read is skipped. A document holds the item's title and the text of its translated text and HTML
+fields, and their words reduced to stems: Russian by Snowball, English by the first step of Porter2, Belarusian by its
+endings, a word of another script by its own script's rules. MariaDB ranks with full-text indexes, SQLite with FTS5; a
+word of the title weighs three times one of the text, and the site weighs its kinds. A query that finds nothing in the
+reader's language looks in the others and says so (`wider`).
+
+- `/<prefix>/<path>?q=` renders the results in the site's template (`search`: query, results with `title_html` and
+  `snippet` as HTML with the words marked, total, page, pages, wider). Never built as a file; `noindex, follow` in the
+  head and in `X-Robots-Tag`, as anyone can make a results page say anything. Templates find the address in
+  `site.search.path`.
+- Every page of such a site names `/opensearch.xml`, so a browser can add the search.
+- `/_ramonak/mcp` is a stateless, read-only Model Context Protocol server over Streamable HTTP with `search_site` and
+  `read_page`: an agent sees what a visitor sees. Queries may go to outside services by the owner's decision of
+  2026-12-04; the site sends no visitor's address or cookies with them.
+
 ## 8. Translation
 
 When a source version is published, a `translation` job is queued for each language of the site with machine translation
