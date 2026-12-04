@@ -1,0 +1,19 @@
+{% extends 'layout.twig' %}
+{# The results of the site's search: search.query, search.results (title, title_html, url, snippet as HTML with the words
+   marked), search.page and search.pages. #}
+{% block main %}
+<h1>{{ page.fields.title }}</h1>
+<form role="search" action="{{ search.path }}" method="get">
+  <input type="search" name="q" value="{{ search.query }}" aria-label="{{ page.fields.title }}">
+  <button type="submit">{{ page.fields.title }}</button>
+</form>
+{% if search.query %}
+<p data-found="{{ search.total }}">{{ search.total }}</p>
+<ol>
+{% for r in search.results %}
+  <li><a href="{{ r.path }}">{{ r.title_html|raw }}</a><p>{{ r.snippet|raw }}</p></li>
+{% endfor %}
+</ol>
+{% if search.pages > 1 %}<nav>{% for n in 1..search.pages %}<a href="{{ search.path }}?q={{ search.query|url_encode }}&amp;page={{ n }}"{% if n == search.page %} aria-current="page"{% endif %}>{{ n }}</a> {% endfor %}</nav>{% endif %}
+{% endif %}
+{% endblock %}
