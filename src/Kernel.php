@@ -247,13 +247,15 @@ final class Kernel
         if ($this->publication->current((int) $route['item_id'], (string) $route['lang']) === null) {
             return $this->notFound($site, (string) $route['lang']);
         }
+        // the generation of the built pages before rendering: a page whose sources change meanwhile is not built (PageCache)
+        $since = $this->cache->generation();
         try {
             $page = $this->renderer()->page($site, $route, self::requestQuery($request->query));
         } catch (NotFound) {
             return $this->notFound($site, (string) $route['lang']);
         }
         if ($request->method === 'GET' && $request->query === '' && $request->host === $site->primaryDomain() && ($site->declaration['build'] ?? true)) {
-            $this->cache->store($site->id, $request->host, $path, $page['html'], $page['deps']);
+            $this->cache->store($site->id, $request->host, $path, $page['html'], $page['deps'], $since);
         }
         return Response::html($page['html']);
     }

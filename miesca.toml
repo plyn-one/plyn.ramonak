@@ -64,6 +64,7 @@ kola = "usie"
 "file:src/Render/FirstPaint.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Render/NotFound.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/FirstPaintTest.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/PageCacheTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Render/Sitemap.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Render/TemplateWatch.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Site.php" = { faza = "ściah", rola = "prajava" }

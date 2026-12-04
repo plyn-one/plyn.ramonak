@@ -15,6 +15,8 @@ final class Db
     private PDO $pdo;
     public readonly string $driver;
     private int $depth = 0;
+    /** @var list<callable(): void> what runs once the outermost transaction commits */
+    private array $afterCommit = [];
 
     public function __construct(string $dsn, ?string $user = null, ?string $password = null)
     {
@@ -88,16 +90,42 @@ final class Db
         try {
             $result = $work();
         } catch (\Throwable $error) {
-            if (--$this->depth === 0 && $this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            if (--$this->depth === 0) {
+                $this->afterCommit = [];
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
             }
             throw $error;
         }
-        // MariaDB commits DDL by itself and ends the transaction: then there is nothing left to commit
-        if (--$this->depth === 0 && $this->pdo->inTransaction()) {
-            $this->pdo->commit();
+        if (--$this->depth === 0) {
+            // MariaDB commits DDL by itself and ends the transaction: then there is nothing left to commit
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->commit();
+            }
+            $then = $this->afterCommit;
+            $this->afterCommit = [];
+            foreach ($then as $work) {
+                $work();
+            }
         }
         return $result;
+    }
+
+    /** Whether a transaction of tx() is open. */
+    public function inTransaction(): bool
+    {
+        return $this->depth > 0;
+    }
+
+    /** Runs $work once the open transaction commits (never, if it rolls back), or at once outside one. */
+    public function afterCommit(callable $work): void
+    {
+        if ($this->depth === 0) {
+            $work();
+            return;
+        }
+        $this->afterCommit[] = $work;
     }
 
     /** A migration's statements in the dialect of this database: {{ID}}, {{TEXT}}, {{JSON}}, {{NOW}} and engine options. */
