@@ -10,6 +10,8 @@ use Ramonak\Http\Response;
 use Ramonak\Kernel;
 use Ramonak\Operation\Actor;
 use Ramonak\Search\Belarusian;
+use Ramonak\Search\Embedder;
+use Ramonak\Search\Meaning;
 use Ramonak\Search\English;
 use Ramonak\Search\Russian;
 use Ramonak\Search\Text;
@@ -206,5 +208,92 @@ final class SearchTest extends TestCase
             'seo_title' => 'Проверка красного уведомления Интерпола | Бюро', 'lead' => 'Проверим, есть ли уведомление.'],
             ['crumb' => ['type' => 'text'], 'menu' => ['type' => 'text'], 'seo_title' => ['type' => 'text'], 'lead' => ['type' => 'text']]);
         $this->assertSame('Проверим, есть ли уведомление.', $echo['body'], 'fields that only say the title again are left out');
+        $lead = Text::ofFields(['title' => 'Статус беженца', 'lead' => 'Статус беженца и защита в Литве.'], ['lead' => ['type' => 'text']]);
+        $this->assertSame('Статус беженца и защита в Литве.', $lead['body'], 'a text that only begins with the title is kept');
+    }
+
+    /** A kernel whose search has a model of meaning: a few words share a sense, any other word is a sense of its own. */
+    private function withMeaning(array $limits = []): Kernel
+    {
+        $model = new class implements Embedder {
+            public int $asked = 0;
+            private const SENSES = ['экстрадиц' => 0, 'выдач' => 0, 'убежищ' => 1, 'беженц' => 1, 'беженец' => 1, 'интерпол' => 2, 'розыск' => 2];
+            public function model(): string
+            {
+                return 'test';
+            }
+            public function embed(array $texts, int $timeout = 30): array
+            {
+                $this->asked += count($texts);
+                return array_map(function (string $t): array {
+                    $v = array_fill(0, 32, 0.0);
+                    foreach (Text::terms($t, 'ru') as $stem) {
+                        $v[self::SENSES[$stem] ?? 3 + crc32($stem) % 29] += 1.0;
+                    }
+                    return $v;
+                }, $texts);
+            }
+        };
+        $this->model = $model;
+        $k = new Kernel(new Config(['database' => ['dsn' => 'sqlite:' . $this->dir . '/db.sqlite'], 'var_dir' => $this->dir . '/var',
+            'sites_dir' => dirname(__DIR__) . '/examples/sites', 'cache_dir' => $this->dir . '/public/_cache', 'experimental' => false,
+            'search_embeddings' => ['limits' => $limits + ['min_similarity' => 0.3]]]), null, null, $model);
+        $this->k = $k;
+        return $k;
+    }
+
+    private object $model;
+
+    public function testMeaningFindsWhatTheWordsMiss(): void
+    {
+        $this->fixture();
+        $this->page('asylum', '/asylum', ['title' => 'Статус беженца', 'body' => '<p>Статус беженца и защита в Литве.</p>']);
+        $this->k->search->sync();
+        $this->assertSame(0, $this->k->search->search($this->site, 'ru', 'убежище')['total'], 'no word of the page is in the query');
+        $k = $this->withMeaning();
+        $this->assertSame(['embedded' => 3, 'passages' => 3], $k->search->meaning->embed());
+        $this->assertSame(['embedded' => 0, 'passages' => 0], $k->search->meaning->embed(), 'nothing changed, nothing asked');
+        $found = $k->search->search($this->site, 'ru', 'убежище', 1, 10, 'a');
+        $this->assertSame(['/asylum'], array_column($found['results'], 'path'));
+        $this->assertStringContainsString('Литве', $found['results'][0]['snippet'], 'the passage nearest in meaning');
+        $this->assertStringNotContainsString('Статус беженца.', $found['results'][0]['snippet'], 'without its title');
+        $both = $k->search->search($this->site, 'ru', 'экстрадиция', 1, 10, 'a');
+        $this->assertSame('/extradition', $both['results'][0]['path'], 'found by words and by meaning, it leads');
+        $asked = $this->model->asked;
+        $k->search->search($this->site, 'ru', '  Убежище ', 1, 10, 'a');
+        $this->assertSame($asked, $this->model->asked, 'a query asked before is not asked of the model again');
+    }
+
+    public function testMeaningFollowsTheTextAndKeepsToItsLimits(): void
+    {
+        $this->fixture();
+        $this->page('asylum', '/asylum', ['title' => 'Статус беженца', 'body' => '<p>Статус беженца.</p>']);
+        $k = $this->withMeaning(['per_minute' => 1]);
+        $k->search->sync();
+        $k->search->meaning->embed();
+        $this->assertSame(1, $k->search->search($this->site, 'ru', 'убежище', 1, 10, 'b')['total'], 'the first query of the minute asks the model');
+        $this->assertSame(0, $k->search->search($this->site, 'ru', 'беженец', 1, 10, 'b')['total'], 'the second is left to the words, which miss');
+        $this->assertSame(1, $k->search->search($this->site, 'ru', 'беженец', 1, 10, 'c')['total'], 'another address has its own minute');
+        $this->assertSame(1, $k->search->search($this->site, 'ru', 'убежище', 1, 10, 'b')['total'], 'a kept query needs no asking');
+        $this->op('content.save', ['item' => 'asylum', 'lang' => 'ru', 'fields' => ['title' => 'Помощь', 'body' => '<p>Помощь в Литве.</p>'], 'publish' => true]);
+        $k->search->sync();
+        $this->assertSame(0, (int) $k->db->value("SELECT COUNT(*) FROM search_chunk c JOIN search_doc d ON d.id = c.doc_id WHERE d.path = '/asylum'"), 'old passages go with the old text');
+        $this->assertSame(1, $k->search->meaning->embed()['embedded']);
+        $this->assertSame(0, $k->search->search($this->site, 'ru', 'убежище', 1, 10, 'b')['total'], 'the new text has nothing of it');
+        $this->op('publication.unpublish', ['item' => 'asylum', 'lang' => 'ru']);
+        $k->search->sync();
+        $this->assertSame(0, (int) $k->db->value('SELECT COUNT(*) FROM search_chunk WHERE doc_id NOT IN (SELECT id FROM search_doc)'));
+    }
+
+    public function testPassagesKeepTheirTitleAndSize(): void
+    {
+        $long = str_repeat('Первое предложение довольно длинного абзаца. ', 40);
+        $passages = Meaning::passages('Заголовок', "Короткий абзац.\n" . $long);
+        $this->assertGreaterThan(2, count($passages));
+        foreach ($passages as $p) {
+            $this->assertStringStartsWith("Заголовок.\n", $p);
+            $this->assertLessThanOrEqual(Meaning::PASSAGE + 20, mb_strlen($p));
+        }
+        $this->assertSame(['Заголовок'], Meaning::passages('Заголовок', ''));
     }
 }

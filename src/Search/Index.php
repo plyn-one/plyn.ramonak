@@ -11,7 +11,8 @@ use Ramonak\Sites;
  * The search of the sites that declare it (site.json search): what a visitor can read, found by its words in any of
  * their forms. The index follows publications by itself: sync() takes what was published, moved, unpublished or deleted
  * since it last ran, so no operation has to remember it. MariaDB ranks with its full-text indexes, SQLite with FTS5; a
- * word of the title weighs more than one of the text.
+ * word of the title weighs more than one of the text. With a Meaning, the pages nearest in meaning join those found by
+ * words, the two orders merged by their ranks (reciprocal rank fusion).
  */
 final class Index
 {
@@ -19,7 +20,8 @@ final class Index
     public const CANDIDATES = 1000;
     private const TITLE_WEIGHT = 3.0;
 
-    public function __construct(private Db $db, private Sites $sites) {}
+    /** @param Meaning|null $meaning the search by meaning, when the installation has a model for it */
+    public function __construct(private Db $db, private Sites $sites, public readonly ?Meaning $meaning = null) {}
 
     /** @return array<string,mixed>|null a site's search declaration, or null when the site has none */
     public static function declared(Site $site): ?array
@@ -142,8 +144,10 @@ final class Index
         $this->db->tx(function () use ($row, $site, $lang, $values): void {
             if ($row['doc_id'] !== null) {
                 $id = (int) $row['doc_id'];
-                $this->db->exec('UPDATE search_doc SET publication_id = ?, path = ?, kind = ?, title = ?, body = ?, title_terms = ?, terms = ?, indexed_at = ? WHERE id = ?',
+                $this->db->exec('UPDATE search_doc SET publication_id = ?, path = ?, kind = ?, title = ?, body = ?, title_terms = ?, terms = ?, indexed_at = ?, embedded_at = NULL WHERE id = ?',
                     [...$values, $id]);
+                // its passages were of the text it had
+                $this->db->exec('DELETE FROM search_chunk WHERE doc_id = ?', [$id]);
             } else {
                 $id = $this->db->insert('INSERT INTO search_doc (publication_id, path, kind, title, body, title_terms, terms, indexed_at, site_id, item_id, lang)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [...$values, $site->id, (int) $row['item_id'], $lang]);
@@ -164,6 +168,7 @@ final class Index
                 $this->db->exec('DELETE FROM search_title WHERE rowid = ?', [$id]);
                 $this->db->exec('DELETE FROM search_terms WHERE rowid = ?', [$id]);
             }
+            $this->db->exec('DELETE FROM search_chunk WHERE doc_id = ?', [$id]);
             $this->db->exec('DELETE FROM search_doc WHERE id = ?', [$id]);
         });
     }
@@ -221,15 +226,16 @@ final class Index
      * A page of results: the documents' titles, addresses and a passage around the words found, with the words marked.
      * @return array{query:string, total:int, page:int, pages:int, per_page:int, wider:bool, results:list<array<string,mixed>>}
      */
-    public function search(Site $site, ?string $lang, string $query, int $page = 1, int $perPage = 10): array
+    public function search(Site $site, ?string $lang, string $query, int $page = 1, int $perPage = 10, string $client = ''): array
     {
         $query = trim(mb_substr($query, 0, 200));
         $perPage = max(1, min(50, $perPage));
-        $ranked = $query === '' ? [] : $this->rank($site, $lang, $query);
+        $passages = [];
+        $ranked = $query === '' ? [] : $this->fused($site, $lang, $query, $client, $passages);
         // nothing in the reader's language: the other languages of the site, said so to the reader (wider)
         $wider = $ranked === [] && $query !== '' && $lang !== null && count($site->languages) > 1;
         if ($wider) {
-            $ranked = $this->rank($site, null, $query);
+            $ranked = $this->fused($site, null, $query, $client, $passages);
             $wider = $ranked !== [];
         }
         $total = count($ranked);
@@ -248,11 +254,43 @@ final class Index
             if ($d === null) {
                 continue;
             }
+            // a page found by its meaning and not by the words: the passage nearest in meaning, without its title
+            $body = (string) $d['body'];
+            $pattern = self::pattern($stems);
+            if (isset($passages[$id]) && ($pattern === null || !preg_match($pattern, $body))) {
+                $body = (string) preg_replace('~^' . preg_quote((string) $d['title'], '~') . '\.\n~u', '', $passages[$id]);
+            }
             $results[] = ['title' => (string) $d['title'], 'title_html' => self::mark((string) $d['title'], $stems), 'path' => (string) $d['path'],
                 'url' => $site->url((string) $d['path']), 'lang' => (string) $d['lang'], 'kind' => (string) $d['kind'],
-                'snippet' => self::snippet((string) $d['body'], $stems), 'score' => round($ranked[$id], 4)];
+                'snippet' => self::snippet($body, $stems), 'score' => round($ranked[$id], 6)];
         }
         return ['query' => $query, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per_page' => $perPage, 'wider' => $wider, 'results' => $results];
+    }
+
+    /**
+     * The pages found by words and, with a Meaning, by meaning, merged by reciprocal rank fusion (1 / (60 + rank) from each
+     * order), the words weighed by kind; $passages gets the passage nearest in meaning of each page found so.
+     * @return array<int,float>
+     */
+    private function fused(Site $site, ?string $lang, string $query, string $client, array &$passages): array
+    {
+        $words = $this->rank($site, $lang, $query);
+        $near = $this->meaning?->nearest($site, $lang, $query, $client) ?? ['docs' => [], 'passages' => []];
+        if ($near['docs'] === []) {
+            return $words;
+        }
+        $passages = $near['passages'] + $passages;
+        // the meaning keeps its own order: a model's similarity already says what a page is about, a kind's weight would only blur it
+        $meaning = $near['docs'];
+        $scores = [];
+        foreach ([$words, $meaning] as $order) {
+            $rank = 0;
+            foreach (array_keys($order) as $id) {
+                $scores[$id] = ($scores[$id] ?? 0.0) + 1 / (60 + ++$rank);
+            }
+        }
+        arsort($scores);
+        return array_slice($scores, 0, self::CANDIDATES, true);
     }
 
     /** @return array{title:string, path:string, url:string, lang:string, kind:string, text:string}|null what the index holds of a page */

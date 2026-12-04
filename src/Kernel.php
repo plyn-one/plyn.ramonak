@@ -27,7 +27,10 @@ use Ramonak\Render\PageCache;
 use Ramonak\Render\Renderer;
 use Ramonak\Render\Sitemap;
 use Ramonak\Render\TemplateWatch;
+use Ramonak\Search\CloudflareEmbedder;
+use Ramonak\Search\Embedder;
 use Ramonak\Search\Index;
+use Ramonak\Search\Meaning;
 use Ramonak\Search\Mcp;
 
 /**
@@ -60,7 +63,7 @@ final class Kernel
     /** @var Mailer|null a stand-in for the configured mail, for tests */
     public ?Mailer $mailer = null;
 
-    public function __construct(public readonly Config $config, ?Translator $translator = null, ?Codec $codec = null)
+    public function __construct(public readonly Config $config, ?Translator $translator = null, ?Codec $codec = null, ?Embedder $embedder = null)
     {
         $db = $config->require('database');
         $this->db = new Db((string) $db['dsn'], $db['user'] ?? null, $db['password'] ?? null);
@@ -77,9 +80,28 @@ final class Kernel
         $quality = (int) $config->get('media_quality', 55);
         $this->images = $mediaDir !== '' && $codec !== null ? new Images($this->db, $mediaDir, $codec, $quality) : null;
         $this->operations = new Operations($this->db, $this->content, $this->publication, $this->routes, $this->cache, $this->queue, $config->experimental(), $mediaDir, $codec, $quality);
-        $this->search = new Index($this->db, $this->sites);
+        $this->search = new Index($this->db, $this->sites, $this->meaning($embedder));
         $this->videos = new Videos($this->db, $this->queue, fn (string $url): ?string => ($this->fetch ?? self::fetch(...))($url));
         $this->translator = $translator ?? $this->configuredTranslator();
+    }
+
+    /**
+     * The search by meaning, with the model of search_embeddings in shared/config.php: [provider => cloudflare, account,
+     * key or key_file, model?, limits? => [min_similarity, per_minute, daily_queries]]; none without a key.
+     */
+    private function meaning(?Embedder $embedder): ?Meaning
+    {
+        $c = $this->config->get('search_embeddings');
+        $c = is_array($c) ? $c : [];
+        if ($embedder === null) {
+            $file = (string) ($c['key_file'] ?? '');
+            $key = (string) ($c['key'] ?? ($file !== '' && is_readable($file) ? trim((string) file_get_contents($file)) : ''));
+            if ($key === '' || empty($c['account'])) {
+                return null;
+            }
+            $embedder = new CloudflareEmbedder((string) $c['account'], $key, (string) ($c['model'] ?? '@cf/baai/bge-m3'));
+        }
+        return new Meaning($this->db, $embedder, (array) ($c['limits'] ?? []));
     }
 
     private function configuredTranslator(): ?Translator
@@ -224,7 +246,7 @@ final class Kernel
             if ($path !== $request->path) {
                 return Response::redirect($site->url($path) . ($request->query !== '' ? '?' . $request->query : ''));
             }
-            return $this->searchPage($site, $lang, $request->query);
+            return $this->searchPage($site, $lang, $request->query, $request->client);
         }
         if ($route === null) {
             return $this->notFound($site, $site->language($path));
@@ -264,12 +286,12 @@ final class Kernel
      * The results of the site's search for ?q= (and &page=), in the site's own template. Never built as a file and closed
      * to search engines: anyone can make a results page say anything, which a search engine must not take for the site's.
      */
-    private function searchPage(Site $site, string $lang, string $queryString): Response
+    private function searchPage(Site $site, string $lang, string $queryString, string $client = ''): Response
     {
         parse_str($queryString, $values);
         $q = is_string($values['q'] ?? null) ? (string) $values['q'] : '';
         $page = is_string($values['page'] ?? null) && preg_match('/^[1-9][0-9]{0,4}$/D', $values['page']) ? (int) $values['page'] : 1;
-        $found = $this->search->search($site, $lang, $q, $page, (int) (Index::declared($site)['per_page'] ?? 10));
+        $found = $this->search->search($site, $lang, $q, $page, (int) (Index::declared($site)['per_page'] ?? 10), $client);
         $response = Response::html($this->renderer()->searchPage($site, $lang, self::requestQuery($queryString), $found));
         $response->headers['X-Robots-Tag'] = 'noindex, follow';
         $response->headers['Cache-Control'] = 'private, no-cache';
