@@ -30,7 +30,138 @@ final class Release
         private \Closure $run,
         private \Closure $probe,
         private int $keep = 5,
+        private ?string $sitesDir = null,
     ) {}
+
+    /**
+     * A site's files (its site.json and templates, from its owner's repository) put in place of the running ones, under the
+     * same lock and log as a release of the engine: the new files are copied beside the running ones, switched in, the
+     * site's row synced from its site.json and its built pages removed; if a site that answered before does not after,
+     * the running files come back by themselves. The files replaced are kept in var/sites/<site>/ (the last ones, as
+     * releases), so site:rollback returns to them.
+     * @return array<string,mixed>
+     */
+    public function site(string $key, string $from, string $by): array
+    {
+        $live = $this->siteDir($key);
+        if (!is_file($from . '/site.json') || !is_array(json_decode((string) file_get_contents($from . '/site.json'), true))) {
+            throw new OperationError('site_files', "{$from} holds no site.json of a site", 422);
+        }
+        return $this->locked($by, 'site ' . $key, function () use ($key, $from, $by, $live): array {
+            $hash = self::treeHash($from);
+            if (is_dir($live) && self::treeHash($live) === $hash) {
+                return ['site' => $key, 'files' => $hash, 'unchanged' => true];
+            }
+            $broken = ($this->probe)();
+            $staged = dirname($live) . '/.' . $key . '.new-' . bin2hex(random_bytes(4));
+            self::copyTree($from, $staged);
+            $kept = $this->keepSite($key, $live);
+            rename($staged, $live);
+            $this->refreshSite($key);
+            $failing = array_diff_key(($this->probe)(), $broken);
+            if ($failing && $kept !== null) {
+                $this->keepSite($key, $live, '-failed');
+                rename($kept, $live);
+                $this->refreshSite($key);
+                $this->log(['by' => $by, 'site' => $key, 'files' => $hash, 'result' => 'site_returned', 'failing' => $failing]);
+                throw new OperationError('site_failing', "The new files of {$key} did not answer on " . self::answers($failing) . ': the running ones came back', 500);
+            }
+            $this->log(['by' => $by, 'site' => $key, 'files' => $hash, 'kept' => $kept, 'result' => 'site_released']);
+            return ['site' => $key, 'files' => $hash, 'kept' => $kept, 'removed' => $this->pruneSite($key)];
+        });
+    }
+
+    /** Back to the files a site had before its last deploy. @return array<string,mixed> */
+    public function siteRollback(string $key, string $by): array
+    {
+        $live = $this->siteDir($key);
+        return $this->locked($by, 'site rollback ' . $key, function () use ($key, $by, $live): array {
+            $kept = array_values(array_filter(glob($this->base . '/var/sites/' . $key . '/*', GLOB_ONLYDIR) ?: [], fn ($d) => !str_ends_with($d, '-failed') && !str_ends_with($d, '-rolled-back')));
+            if ($kept === []) {
+                throw new OperationError('site_no_previous', "There are no earlier files of {$key} to go back to", 409);
+            }
+            sort($kept);
+            $to = end($kept);
+            $this->keepSite($key, $live, '-rolled-back');
+            rename($to, $live);
+            $this->refreshSite($key);
+            $failing = ($this->probe)();
+            $this->log(['by' => $by, 'site' => $key, 'to' => basename($to), 'result' => 'site_rolled_back', 'failing' => $failing]);
+            return ['site' => $key, 'to' => basename($to), 'failing' => $failing];
+        });
+    }
+
+    private function siteDir(string $key): string
+    {
+        if ($this->sitesDir === null || !preg_match('/^[a-z0-9][a-z0-9-]{0,62}$/', $key)) {
+            throw new OperationError('site_key', 'A site is named by its key (lower-case letters, digits, hyphens), in the sites_dir of the configuration', 422);
+        }
+        return rtrim($this->sitesDir, '/') . '/' . $key;
+    }
+
+    /** Moves the running files of a site into var/sites/<site>/<time><suffix>; null when it had none. */
+    private function keepSite(string $key, string $live, string $suffix = ''): ?string
+    {
+        if (!is_dir($live)) {
+            return null;
+        }
+        $dir = $this->base . '/var/sites/' . $key;
+        @mkdir($dir, 0755, true);
+        $to = $dir . '/' . gmdate('Ymd\THis\Z') . $suffix;
+        for ($n = 2; file_exists($to); $n++) {
+            $to = $dir . '/' . gmdate('Ymd\THis\Z') . '-' . $n . $suffix;
+        }
+        rename($live, $to);
+        return $to;
+    }
+
+    /** The site's row from its site.json, then its built pages removed, by the running release. */
+    private function refreshSite(string $key): void
+    {
+        $current = $this->base . '/releases/' . $this->current();
+        ($this->run)($current, ['site:sync', $key]);
+        ($this->run)($current, ['cache:purge', $key]);
+    }
+
+    /** @return list<string> the kept files removed, the last ones staying */
+    private function pruneSite(string $key): array
+    {
+        $kept = glob($this->base . '/var/sites/' . $key . '/*', GLOB_ONLYDIR) ?: [];
+        sort($kept);
+        $removed = [];
+        foreach (array_slice($kept, 0, max(0, count($kept) - $this->keep)) as $dir) {
+            self::removeTree($dir);
+            $removed[] = basename($dir);
+        }
+        return $removed;
+    }
+
+    /** What a tree of files holds, as one hash: each file's path and contents. */
+    private static function treeHash(string $dir): string
+    {
+        $files = [];
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS)) as $f) {
+            if ($f->isFile()) {
+                $files[substr($f->getPathname(), strlen($dir) + 1)] = hash_file('sha256', $f->getPathname());
+            }
+        }
+        ksort($files);
+        return substr(hash('sha256', (string) json_encode($files)), 0, 16);
+    }
+
+    private static function copyTree(string $from, string $to): void
+    {
+        mkdir($to, 0755, true);
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($from, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::SELF_FIRST) as $f) {
+            $target = $to . '/' . substr($f->getPathname(), strlen($from) + 1);
+            if ($f->isDir()) {
+                @mkdir($target, 0755, true);
+            } elseif (!copy($f->getPathname(), $target)) {
+                self::removeTree($to);
+                throw new OperationError('site_files', 'Could not copy ' . $f->getPathname(), 500);
+            }
+        }
+    }
 
     /** @return array<string,mixed> */
     public function release(string $commit, string $by): array

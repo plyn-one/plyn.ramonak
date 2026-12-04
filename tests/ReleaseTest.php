@@ -19,6 +19,8 @@ final class ReleaseTest extends TestCase
     /** @var list<string> */
     private array $ran = [];
     private int $migrateCode = 0;
+    /** @var ?\Closure(): array<string,string> what does not answer, when a test of a site's files decides it */
+    private ?\Closure $siteProbe = null;
 
     protected function setUp(): void
     {
@@ -64,8 +66,8 @@ final class ReleaseTest extends TestCase
                 }
                 return 0;
             },
-            probe: fn (): array => $this->broken + ($this->current() === 'aaaaaaaaaaaa' ? [] : $this->failing),
-            keep: $keep);
+            probe: fn (): array => $this->siteProbe !== null ? ($this->siteProbe)() : $this->broken + ($this->current() === 'aaaaaaaaaaaa' ? [] : $this->failing),
+            keep: $keep, sitesDir: $this->base . '/sites');
     }
 
     private function current(): string
@@ -163,5 +165,68 @@ final class ReleaseTest extends TestCase
         $left = array_map('basename', glob($this->base . '/releases/*'));
         sort($left);
         $this->assertSame([str_repeat('d', 12), str_repeat('e', 12)], $left);
+    }
+
+    /** A site's files: site.json and one template saying $word. */
+    private function siteFiles(string $dir, string $word): string
+    {
+        mkdir($dir . '/templates', 0777, true);
+        file_put_contents($dir . '/site.json', '{"name": "demo"}');
+        file_put_contents($dir . '/templates/home.twig', $word);
+        return $dir;
+    }
+
+    private function siteWord(): string
+    {
+        return (string) file_get_contents($this->base . '/sites/demo/templates/home.twig');
+    }
+
+    public function testASiteIsDeployedUnderTheLockOfReleasesAndItsFilesKept(): void
+    {
+        $this->siteFiles($this->base . '/sites/demo', 'old');
+        $result = $this->release()->site('demo', $this->siteFiles($this->base . '/up/1', 'new'), 'test');
+        $this->assertSame('new', $this->siteWord());
+        $this->assertSame('old', file_get_contents($result['kept'] . '/templates/home.twig'), 'the running files are kept');
+        $this->assertSame(['aaaaaaaaaaaa site:sync demo', 'aaaaaaaaaaaa cache:purge demo'], $this->ran, 'its row synced and its pages removed by the running release');
+        $this->assertStringContainsString('"result":"site_released"', (string) file_get_contents($this->base . '/var/releases.log'));
+        $this->assertTrue($this->release()->site('demo', $this->base . '/up/1', 'test')['unchanged'], 'the same files again change nothing');
+        $this->assertSame([], glob($this->base . '/sites/.demo.new-*'), 'nothing staged is left');
+    }
+
+    public function testASiteThatStopsAnsweringGetsItsFilesBack(): void
+    {
+        $this->siteFiles($this->base . '/sites/demo', 'old');
+        $this->siteProbe = fn (): array => $this->siteWord() === 'bad' ? ['demo.example' => '500'] : [];
+        try {
+            $this->release()->site('demo', $this->siteFiles($this->base . '/up/1', 'bad'), 'test');
+            $this->fail('files that break the site are kept');
+        } catch (OperationError $e) {
+            $this->assertSame('site_failing', $e->error);
+        }
+        $this->assertSame('old', $this->siteWord());
+        $this->assertCount(1, glob($this->base . '/var/sites/demo/*-failed'), 'the failed files are kept to look at');
+    }
+
+    public function testASiteGoesBackToItsEarlierFiles(): void
+    {
+        $this->siteFiles($this->base . '/sites/demo', 'old');
+        $this->release()->site('demo', $this->siteFiles($this->base . '/up/1', 'new'), 'test');
+        $result = $this->release()->siteRollback('demo', 'test');
+        $this->assertSame('old', $this->siteWord());
+        $this->assertSame([], $result['failing']);
+        $this->assertStringContainsString('"result":"site_rolled_back"', (string) file_get_contents($this->base . '/var/releases.log'));
+    }
+
+    public function testOnlyTheFilesOfASiteAndOnlyBySiteKey(): void
+    {
+        mkdir($this->base . '/up/empty', 0777, true);
+        foreach ([['demo', $this->base . '/up/empty', 'site_files'], ['../etc', $this->siteFiles($this->base . '/up/2', 'x'), 'site_key']] as [$key, $from, $error]) {
+            try {
+                $this->release()->site($key, $from, 'test');
+                $this->fail("{$key} from {$from} is deployed");
+            } catch (OperationError $e) {
+                $this->assertSame($error, $e->error);
+            }
+        }
     }
 }

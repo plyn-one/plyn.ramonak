@@ -18,6 +18,9 @@ declare(strict_types=1);
 //                                 back by itself if one fails; one at a time (Release)
 //   release:rollback [--by=name]  back to the previous release
 //   release:status                the running and previous release, a release in progress, the last of the log
+//   site:deploy <site> <dir> [--by=name]  put the files of a site (site.json, templates) from <dir> in place of the running
+//                                 ones, under the lock and log of releases; back by itself if a site stops answering
+//   site:rollback <site> [--by=name]  back to the files the site had before its last deploy
 //   htaccess                      write public/.htaccess from the configuration
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -119,6 +122,8 @@ try {
         case 'release':
         case 'release:rollback':
         case 'release:status':
+        case 'site:deploy':
+        case 'site:rollback':
             // an installation keeps its releases in releases/<commit> beside current, shared/ and var/
             if (basename(dirname(__DIR__, 2)) !== 'releases') {
                 throw new InvalidArgumentException('release: run the bin/ramonak of a release of an installation (<base>/releases/<commit>/bin/ramonak)');
@@ -165,10 +170,14 @@ try {
                     }
                     return $failing;
                 },
-                keep: (int) $config->get('releases_keep', 5));
+                keep: (int) $config->get('releases_keep', 5),
+                sitesDir: (string) $config->require('sites_dir'));
             $out(match ($args[0]) {
                 'release' => $release->release($args[1] ?? throw new InvalidArgumentException('release <commit> [--by=name]'), $by),
                 'release:rollback' => $release->rollback($by),
+                'site:deploy' => $release->site($args[1] ?? throw new InvalidArgumentException('site:deploy <site> <dir> [--by=name]'),
+                    realpath($args[2] ?? '') ?: throw new InvalidArgumentException('site:deploy <site> <dir>: no such folder'), $by),
+                'site:rollback' => $release->siteRollback($args[1] ?? throw new InvalidArgumentException('site:rollback <site> [--by=name]'), $by),
                 default => $release->status(),
             });
             break;
@@ -178,7 +187,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | site:deploy <site> <dir> | site:rollback <site>\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {
