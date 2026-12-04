@@ -104,6 +104,11 @@ final class Db
     public function dialect(string $sql): string
     {
         $mysql = $this->driver === 'mysql';
+        // {{FULLTEXT name ON table (column)}}: a full-text index of MariaDB, or for SQLite an FTS5 table of the same name whose
+        // rowid is the table's id, kept by the code that writes the table (no triggers: statements are split at semicolons)
+        $sql = (string) preg_replace_callback('/\{\{FULLTEXT (\w+) ON (\w+) \((\w+)\)\}\}/', fn (array $m) => $mysql
+            ? "CREATE FULLTEXT INDEX {$m[1]} ON {$m[2]} ({$m[3]})"
+            : "CREATE VIRTUAL TABLE {$m[1]} USING fts5({$m[3]})", $sql);
         return strtr($sql, [
             '{{ID}}' => $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT',
             '{{REF}}' => $mysql ? 'BIGINT UNSIGNED' : 'INTEGER',

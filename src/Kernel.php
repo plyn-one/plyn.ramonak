@@ -26,6 +26,8 @@ use Ramonak\Render\PageCache;
 use Ramonak\Render\Renderer;
 use Ramonak\Render\Sitemap;
 use Ramonak\Render\TemplateWatch;
+use Ramonak\Search\Index;
+use Ramonak\Search\Mcp;
 
 /**
  * The kernel: reads the installation's configuration, composes the parts, and answers one request. A published page it
@@ -42,6 +44,8 @@ final class Kernel
     public readonly Queue $queue;
     public readonly TemplateWatch $templates;
     public readonly Operations $operations;
+    /** the search of the sites that declare it (site.json search), kept in step with publications by jobs:run */
+    public readonly Index $search;
     /** the images of the media library as pages get them; null without a media directory */
     public readonly ?Images $images;
     /** videos of YouTube in pages: a cover and a link until the visitor presses play */
@@ -72,6 +76,7 @@ final class Kernel
         $quality = (int) $config->get('media_quality', 55);
         $this->images = $mediaDir !== '' && $codec !== null ? new Images($this->db, $mediaDir, $codec, $quality) : null;
         $this->operations = new Operations($this->db, $this->content, $this->publication, $this->routes, $this->cache, $this->queue, $config->experimental(), $mediaDir, $codec, $quality);
+        $this->search = new Index($this->db, $this->sites);
         $this->videos = new Videos($this->db, $this->queue, fn (string $url): ?string => ($this->fetch ?? self::fetch(...))($url));
         $this->translator = $translator ?? $this->configuredTranslator();
     }
@@ -178,11 +183,18 @@ final class Kernel
             $salt = (string) $this->config->get('forms_salt', hash('sha256', (string) $this->config->require('var_dir') . $site->key));
             return (new Forms($this->db, $this->queue, $salt))->handle($site, $request, substr($request->path, strlen('/_ramonak/form/')));
         }
+        if ($request->path === '/_ramonak/mcp' && Index::declared($site) !== null) {
+            // the site's search as a tool for agents (Model Context Protocol)
+            return (new Mcp($this->search))->handle($request, $site);
+        }
         if (!in_array($request->method, ['GET', 'HEAD'], true)) {
             return new Response(405, '', ['Allow' => 'GET, HEAD']);
         }
         if ($request->path === '/robots.txt') {
             return Response::text((new Sitemap($this->db, $this->config->experimental()))->robots($site));
+        }
+        if ($request->path === '/opensearch.xml' && Index::declared($site) !== null) {
+            return Response::text($this->openSearch($site), 200, 'application/opensearchdescription+xml');
         }
         $indexNowKey = ((array) $this->config->get('indexnow', []))[$site->key] ?? null;
         if (is_string($indexNowKey) && $request->path === '/' . $indexNowKey . '.txt') {
@@ -206,6 +218,12 @@ final class Kernel
             // default (x-default); never built as a file, as it differs by visitor
             $to = $site->home($site->negotiate($request->header('accept-language')));
             return new Response(302, '', ['Location' => $site->url($to), 'Vary' => 'Accept-Language', 'Cache-Control' => 'private, no-store']);
+        }
+        if ($route === null && ($lang = Index::languageAt($site, $path)) !== null) {
+            if ($path !== $request->path) {
+                return Response::redirect($site->url($path) . ($request->query !== '' ? '?' . $request->query : ''));
+            }
+            return $this->searchPage($site, $lang, $request->query);
         }
         if ($route === null) {
             return $this->notFound($site, $site->language($path));
@@ -233,6 +251,36 @@ final class Kernel
             $this->cache->store($site->id, $request->host, $path, $page['html'], $page['deps']);
         }
         return Response::html($page['html']);
+    }
+
+    /**
+     * The results of the site's search for ?q= (and &page=), in the site's own template. Never built as a file and closed
+     * to search engines: anyone can make a results page say anything, which a search engine must not take for the site's.
+     */
+    private function searchPage(Site $site, string $lang, string $queryString): Response
+    {
+        parse_str($queryString, $values);
+        $q = is_string($values['q'] ?? null) ? (string) $values['q'] : '';
+        $page = is_string($values['page'] ?? null) && preg_match('/^[1-9][0-9]{0,4}$/D', $values['page']) ? (int) $values['page'] : 1;
+        $found = $this->search->search($site, $lang, $q, $page, (int) (Index::declared($site)['per_page'] ?? 10));
+        $response = Response::html($this->renderer()->searchPage($site, $lang, self::requestQuery($queryString), $found));
+        $response->headers['X-Robots-Tag'] = 'noindex, follow';
+        $response->headers['Cache-Control'] = 'private, no-cache';
+        return $response;
+    }
+
+    /** OpenSearch: lets a browser add the site's search, in its default language. */
+    private function openSearch(Site $site): string
+    {
+        $e = fn (string $s): string => htmlspecialchars($s, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+        $lang = $site->defaultLanguage;
+        return '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
+            . '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">'
+            . '<ShortName>' . $e(mb_substr($site->name($lang), 0, 16)) . '</ShortName>'
+            . '<Description>' . $e($site->name($lang)) . '</Description>'
+            . '<InputEncoding>UTF-8</InputEncoding><Language>' . $e($lang) . '</Language>'
+            . '<Url type="text/html" method="get" template="' . $e($site->url((string) Index::path($site, $lang))) . '?q={searchTerms}"/>'
+            . '</OpenSearchDescription>' . "\n";
     }
 
     /** The query string of a page: its values as text, for the template (request.query.<name>). */

@@ -133,6 +133,15 @@
     }
   },
   "machine_reviews": 2,
+  "search": {
+    "path": "search",
+    "title": {
+      "ru": "Поиск",
+      "be": "Пошук",
+      "en": "Search"
+    },
+    "exclude": ["prastora_demo"]
+  },
   "schema": {
     "organization": {
       "@type": "Organization",

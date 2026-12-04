@@ -1,4 +1,4 @@
-{# The head every page of every site gets from Ramonak: title, description, canonical, languages, robots. A site's
+{# The head every page of every site gets from Ramonak: title, description, canonical, languages, robots, its search. A site's
    layout includes it: {% include '@ramonak/head.twig' %}. #}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,7 +7,9 @@
 {% endif %}<link rel="canonical" href="{{ seo.canonical }}">
 {% for a in seo.alternates %}<link rel="alternate" hreflang="{{ a.lang }}" href="{{ a.url }}">
 {% endfor %}{% if seo.x_default %}<link rel="alternate" hreflang="x-default" href="{{ seo.x_default }}">
-{% endif %}{% if not seo.indexable %}<meta name="robots" content="noindex, nofollow">
+{% endif %}{% if seo.robots is defined and seo.robots %}<meta name="robots" content="{{ seo.robots }}">
+{% elseif not seo.indexable %}<meta name="robots" content="noindex, nofollow">
+{% endif %}{% if site.search is defined and site.search %}<link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="{{ site.name }}">
 {% endif %}<meta property="og:title" content="{{ seo.title }}">
 <meta property="og:url" content="{{ seo.canonical }}">
 <meta property="og:locale" content="{{ seo.locale }}">

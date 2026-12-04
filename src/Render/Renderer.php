@@ -7,6 +7,7 @@ use Ramonak\Content\Indexing;
 use Ramonak\Content\Publication;
 use Ramonak\Content\Routes;
 use Ramonak\Db;
+use Ramonak\Search\Index;
 use Ramonak\Site;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
@@ -52,9 +53,7 @@ final class Renderer
         $fields = $current['fields'];
         $path = $this->routes->pathOf((int) $route['item_id'], $lang) ?? '/';
         $context = [
-            'site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang, 'settings' => $site->declaration['settings'] ?? [],
-                'forms' => array_map(static fn (array $form) => ['title' => $form['title'] ?? [], 'fields' => $form['fields'] ?? [], 'honeypot' => $form['honeypot'] ?? ''], (array) ($site->declaration['forms'] ?? [])),
-                'prastora' => self::prastoraConfig($site->declaration['prastora'] ?? null)],
+            'site' => $this->siteContext($site, $lang),
             'page' => ['key' => $route['item_key'], 'kind' => $route['kind'], 'fields' => $fields, 'path' => $path, 'url' => $site->url($path),
                 'published_at' => (int) $current['published_at'], 'origin' => $current['origin']],
             'seo' => $this->seo($site, (int) $route['item_id'], (string) $route['kind'], $lang, $path, $fields, (int) $current['published_at']),
@@ -66,7 +65,51 @@ final class Renderer
         if (preg_match('/^[0-9]{1,6}$/', $number) && (int) $number > 1) {
             $context['seo']['canonical'] = $site->url($path) . '?page=' . (int) $number;
         }
-        $html = $this->env($site)->render((string) ($kind['template'] ?? $route['kind'] . '.twig'), $context);
+        $html = $this->finish($site, $lang, $this->env($site)->render((string) ($kind['template'] ?? $route['kind'] . '.twig'), $context));
+        return ['html' => $html, 'deps' => array_keys($this->deps)];
+    }
+
+    /** What every template knows of its site: key, name, language, settings, forms, Prastora, and where its search is. */
+    private function siteContext(Site $site, string $lang): array
+    {
+        return ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang, 'settings' => $site->declaration['settings'] ?? [],
+            'forms' => array_map(static fn (array $form) => ['title' => $form['title'] ?? [], 'fields' => $form['fields'] ?? [], 'honeypot' => $form['honeypot'] ?? ''], (array) ($site->declaration['forms'] ?? [])),
+            'prastora' => self::prastoraConfig($site->declaration['prastora'] ?? null),
+            'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]];
+    }
+
+    /**
+     * The results of a site's search in a language (site.json search: template, title): never built as a file, closed to
+     * search engines while its links are followed. $found is what Index::search gave.
+     */
+    public function searchPage(Site $site, string $lang, array $query, array $found): string
+    {
+        $declared = Index::declared($site) ?? [];
+        $path = (string) Index::path($site, $lang);
+        $name = self::localize($declared['title'] ?? $site->name($lang), $lang, $site->defaultLanguage);
+        $q = (string) $found['query'];
+        $languages = [];
+        foreach (array_keys($site->languages) as $code) {
+            $p = (string) Index::path($site, (string) $code);
+            $to = $p . ($q === '' ? '' : '?q=' . rawurlencode($q));
+            $languages[] = ['lang' => $code, 'path' => $to, 'url' => $site->url($to), 'current' => $code === $lang];
+        }
+        $context = [
+            'site' => $this->siteContext($site, $lang),
+            'page' => ['key' => null, 'kind' => 'search', 'fields' => ['title' => $name], 'path' => $path, 'url' => $site->url($path)],
+            'seo' => ['title' => ($q === '' ? $name : $name . ': ' . $q) . ' | ' . $site->name($lang), 'description' => '', 'canonical' => $site->url($path),
+                'alternates' => [], 'x_default' => null, 'indexable' => false, 'robots' => 'noindex, follow', 'locale' => $lang, 'og_type' => 'website',
+                'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null],
+            'languages' => $languages,
+            'request' => ['query' => $query],
+            'search' => $found + ['path' => $path],
+        ];
+        return $this->finish($site, $lang, $this->env($site)->render((string) ($declared['template'] ?? 'search.twig'), $context));
+    }
+
+    /** A rendered page made whole: its videos, its images, and last its Prastora core's first-paint rules. */
+    private function finish(Site $site, string $lang, string $html): string
+    {
         if ($this->videos !== null) {
             $html = $this->videos->rewrite($html, $site->id, $lang);
         }
@@ -77,7 +120,7 @@ final class Renderer
         if ($this->firstPaint !== null) {
             $html = $this->firstPaint->rewrite($html);
         }
-        return ['html' => $html, 'deps' => array_keys($this->deps)];
+        return $html;
     }
 
     /** The size the site declares for the images of its text (site.json media.sizes), as an img's sizes attribute; null for none. */
@@ -92,7 +135,8 @@ final class Renderer
         $template = (string) ($site->declaration['not_found_template'] ?? '404.twig');
         try {
             // a missing page has no versions of its own: its language switch leads to the home of each language
-            return $this->env($site)->render($template, ['site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang],
+            return $this->env($site)->render($template, ['site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang,
+                'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]],
                 'languages' => $this->languageLinks($site, 0, $lang),
                 'seo' => ['title' => $site->name($lang), 'description' => '', 'canonical' => $site->url('/'), 'alternates' => [], 'x_default' => null,
                     'indexable' => false, 'locale' => $lang, 'og_type' => 'website', 'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null]]);
