@@ -138,7 +138,7 @@ final class Renderer
     {
         $head = stripos($html, '</head>');
         if ($head === false || preg_match('~<link\b[^>]*\brel\s*=\s*"preload"[^>]*\bas\s*=\s*"image"~i', substr($html, 0, $head))
-            || !preg_match('~<img\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*?\bfetchpriority\s*=\s*"high"(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>~i', $html, $m, 0, $head)) {
+            || !preg_match('~<img\b(?:[^>"\'\s]++|\s++|"[^"]*+"|\'[^\']*+\')*?\bfetchpriority\s*=\s*"high"(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>~i', $html, $m, 0, $head)) {
             return $html;
         }
         preg_match_all('~([a-zA-Z-]+)\s*=\s*"([^"]*)"~', $m[0], $all, PREG_SET_ORDER);

@@ -74,14 +74,16 @@ final class FirstPaintTest extends TestCase
             ':where(nav) :where(a)' => [['t:a', 't:nav']],
             '.mh-x, #y' => [['c:mh-x'], ['i:y']],
             '[data-x="1-7"]' => [['a:data-x=1-7']],
-            ':root[data-theme=dark] .s' => [['c:s']],
+            // as Prastora reads it, nothing after an attribute selector is read: such a rule is kept more often, never less
+            ':root[data-theme=dark] .s' => null,
             'a:hover, a:focus-visible' => [['t:a']],
             ':root' => null,
             '.a:not(.b) > .c' => [['c:a', 'c:c']],
             ':is(.a, .b) .c' => [['c:a', 'c:c'], ['c:b', 'c:c']],
             '.mh-header:has(#menu:focus-visible) .mh-button' => [['c:mh-button', 'c:mh-header']],
             '.назва' => [['c:назва']],
-            'details[open] > summary' => [['t:details', 't:summary']],
+            'details[open] > summary' => [['t:details']],
+            '.mh-languages a[aria-current=page]' => [['a:aria-current=page', 'c:mh-languages', 't:a']],
         ];
         foreach ($cases as $selector => $needs) {
             self::assertSame($needs, \Ramonak\Render\CssIndex::needsOf($selector), $selector);
