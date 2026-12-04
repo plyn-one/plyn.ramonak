@@ -97,7 +97,7 @@ final class Meaning
             $this->db->tx(function () use ($doc, $passages, $vectors): void {
                 $this->db->exec('DELETE FROM search_chunk WHERE doc_id = ?', [$doc['id']]);
                 foreach ($passages as $i => $text) {
-                    $this->db->exec('INSERT INTO search_chunk (doc_id, site_id, lang, text, vector) VALUES (?, ?, ?, ?, ' . $this->fromParam() . ')',
+                    $this->db->exec('INSERT INTO search_chunk (doc_id, site_id, lang, text, embedding) VALUES (?, ?, ?, ?, ' . $this->fromParam() . ')',
                         [$doc['id'], $doc['site_id'], $doc['lang'], $text, $this->encode($vectors[$i])]);
                 }
                 $this->db->exec('UPDATE search_doc SET embedded_at = ? WHERE id = ?', [$this->db->now(), $doc['id']]);
@@ -122,14 +122,14 @@ final class Meaning
         $scope = 'site_id = ?' . ($lang === null ? '' : ' AND lang = ?');
         $params = $lang === null ? [$site->id] : [$site->id, $lang];
         if ($this->db->vectors()) {
-            $rows = $this->db->all("SELECT doc_id, text, VEC_DISTANCE_COSINE(vector, VEC_FromText(?)) AS distance FROM search_chunk WHERE {$scope}
+            $rows = $this->db->all("SELECT doc_id, text, VEC_DISTANCE_COSINE(embedding, VEC_FromText(?)) AS distance FROM search_chunk WHERE {$scope}
                 ORDER BY distance LIMIT " . max(1, $k), [json_encode($vector), ...$params]);
             $rows = array_map(fn ($r) => ['doc_id' => (int) $r['doc_id'], 'text' => (string) $r['text'], 'similarity' => 1 - (float) $r['distance']], $rows);
         } else {
             // no vector type: every passage of the site compared here, enough for a small site and for tests
             $rows = [];
-            foreach ($this->db->all("SELECT doc_id, text, vector FROM search_chunk WHERE {$scope}", $params) as $r) {
-                $rows[] = ['doc_id' => (int) $r['doc_id'], 'text' => (string) $r['text'], 'similarity' => self::cosine($vector, $this->decode($r['vector']))];
+            foreach ($this->db->all("SELECT doc_id, text, embedding FROM search_chunk WHERE {$scope}", $params) as $r) {
+                $rows[] = ['doc_id' => (int) $r['doc_id'], 'text' => (string) $r['text'], 'similarity' => self::cosine($vector, $this->decode($r['embedding']))];
             }
             usort($rows, fn ($a, $b) => $b['similarity'] <=> $a['similarity']);
             $rows = array_slice($rows, 0, $k);
@@ -155,10 +155,10 @@ final class Meaning
             return null;
         }
         $hash = hash('sha256', $this->embedder->model() . "\n" . $query);
-        $kept = $this->db->one('SELECT ' . $this->toText('vector') . ' AS vector FROM search_query WHERE hash = ?', [$hash]);
+        $kept = $this->db->one('SELECT ' . $this->toText('embedding') . ' AS embedding FROM search_query WHERE hash = ?', [$hash]);
         if ($kept !== null) {
             $this->db->exec('UPDATE search_query SET used_at = ? WHERE hash = ?', [$this->db->now(), $hash]);
-            return $this->decode($kept['vector']);
+            return $this->decode($kept['embedding']);
         }
         $now = $this->db->now();
         $minute = 'm:' . hash('sha256', $client . "\n" . intdiv($now, 60));
@@ -175,7 +175,7 @@ final class Meaning
             return null;
         }
         $this->db->exec('DELETE FROM search_query WHERE hash = ?', [$hash]);
-        $this->db->exec('INSERT INTO search_query (hash, vector, used_at) VALUES (?, ' . $this->fromParam() . ', ?)', [$hash, $this->encode($vector), $now]);
+        $this->db->exec('INSERT INTO search_query (hash, embedding, used_at) VALUES (?, ' . $this->fromParam() . ', ?)', [$hash, $this->encode($vector), $now]);
         return $vector;
     }
 

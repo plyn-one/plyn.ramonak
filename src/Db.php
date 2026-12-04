@@ -113,7 +113,7 @@ final class Db
         // {{VECTOR_INDEX name ON table (column)}}: its index by cosine distance, nothing without the type
         $sql = (string) preg_replace_callback('/\{\{VECTOR (\d+)\}\}/', fn (array $m) => $this->vectors() ? "VECTOR({$m[1]})" : ($mysql ? 'LONGBLOB' : 'BLOB'), $sql);
         $sql = (string) preg_replace_callback('/\{\{VECTOR_INDEX (\w+) ON (\w+) \((\w+)\)\}\}/', fn (array $m) => $this->vectors()
-            ? "ALTER TABLE {$m[2]} ADD VECTOR INDEX {$m[1]} ({$m[3]}) DISTANCE=cosine" : '', $sql);
+            ? "ALTER TABLE {$m[2]} ADD VECTOR INDEX IF NOT EXISTS {$m[1]} ({$m[3]}) DISTANCE=cosine" : '', $sql);
         return strtr($sql, [
             '{{ID}}' => $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT',
             '{{REF}}' => $mysql ? 'BIGINT UNSIGNED' : 'INTEGER',
