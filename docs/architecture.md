@@ -176,7 +176,9 @@ styles becomes its rules the page can use, indexed where the page is built (Rend
 subset.mjs repeated); the whole of each is linked for print and let into the screen by Prastora's full.js, so what a
 script adds later is styled too (Render\FirstPaint). The site writes its styles once, whole; it never sorts them by
 page. An img with `fetchpriority="high"` (from `image(src, {fetchpriority: 'high'})` or by hand) loads at once and is
-preloaded from the head with its srcset and sizes. The operation `seo.audit` lists what a
+preloaded from the head with its srcset and sizes. A picture in the columns of a canvas gets the width of its block as its
+sizes, from the frames the page's core declares (Media\Layout: data-x, data-xp, data-xw, nested canvases), and a lazy one
+begins them with auto, so a browser that lays it out first takes the width it has; sizes written in the template stay. The operation `seo.audit` lists what a
 search engine would find wrong in what is published: pages no text links to, links that lead nowhere or through a
 redirect, missing, duplicate or overlong titles and descriptions, missing dates, machine translations waiting for review.
 

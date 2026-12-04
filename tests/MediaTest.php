@@ -127,7 +127,7 @@ final class MediaTest extends TestCase
         $html = $this->k->handle(new Request('GET', 'example.test', '/p1', ''))->body;
         $this->assertStringContainsString('<img src="/media/w1280/' . $aa . '/' . $file . '" alt="Красный прямоугольник" srcset="/media/w160/' . $aa . '/' . $file
             . ' 160w, /media/w320/' . $aa . '/' . $file . ' 320w, /media/w480/' . $aa . '/' . $file . ' 480w, /media/w640/' . $aa . '/' . $file
-            . ' 640w, /media/w960/' . $aa . '/' . $file . ' 960w, /media/w1280/' . $aa . '/' . $file . ' 1000w" sizes="(width &lt;= 50em) 100vw, 50rem" width="1000" height="500" loading="lazy" decoding="async">', $html,
+            . ' 640w, /media/w960/' . $aa . '/' . $file . ' 960w, /media/w1280/' . $aa . '/' . $file . ' 1000w" sizes="auto, (width &lt;= 50em) 100vw, 50rem" width="1000" height="500" loading="lazy" decoding="async">', $html,
             'copies up to the image\'s own width, its alt in the language of the page, its size against layout shifts');
         $this->assertStringContainsString('width="160" alt="Своё" srcset=', $html, 'an alt of its own stays');
         $this->assertStringContainsString('sizes="160px" height="80"', $html, 'a given width is the size it takes, the height in proportion');
@@ -140,12 +140,28 @@ final class MediaTest extends TestCase
         $html = '<p><img src="' . $path . '" alt="Одно"></p><p><img src="' . $path . '" sizes="(width >= 50rem) 50vw, 100vw" alt="a > b"> after</p>';
         $out = $this->k->images->rewrite($html, $this->site->id, 'ru', '(min-width: 50rem) 55vw, 91vw');
         $this->assertStringContainsString('alt="Одно" srcset=', $out);
-        $this->assertStringContainsString('sizes="(min-width: 50rem) 55vw, 91vw" width="1000"', $out, 'the size the site declares for the images of its text');
+        $this->assertStringContainsString('sizes="auto, (min-width: 50rem) 55vw, 91vw" width="1000"', $out, 'the size the site declares for the images of its text');
         $this->assertStringContainsString('sizes="(width &gt;= 50rem) 50vw, 100vw" alt="a &gt; b" srcset=', $out, 'a \'>\' in a quoted value does not end the tag, and a size of its own stays');
         $this->assertStringContainsString('decoding="async"> after</p>', $out, 'nothing of the tag is left as text');
         $this->assertSame(2, substr_count($out, 'srcset='));
-        $this->assertStringContainsString('sizes="(width &lt;= 50em) 100vw, 50rem"', $this->k->images->rewrite('<img src="' . $path . '" alt="">', $this->site->id, 'ru'),
-            'without a declared size, the text column of 50rem');
+        $this->assertStringContainsString('sizes="auto, (width &lt;= 50em) 100vw, 50rem"', $this->k->images->rewrite('<img src="' . $path . '" alt="">', $this->site->id, 'ru'),
+            'without a declared size, the text column of 50rem; a lazy picture lets the browser take the width it has');
+    }
+
+    public function testAPictureInTheColumnsOfACanvasTakesTheirWidth(): void
+    {
+        $path = $this->op('media.add', ['data_base64' => base64_encode(self::png(1000, 500))])['path'];
+        $layout = \Ramonak\Media\Layout::fromFrames(json_decode('[{"name":"portrait","from":0,"units":22,"cols":4,"grow":"pure"},{"name":"landscape","from":50,"units":80,"cols":12,"grow":"pure"},{"name":"wide","from":125,"units":85,"cols":12,"grow":{"share":0.85}}]', true));
+        $half = '(min-width: 125rem) 39.75vw, (min-width: 50rem) 46.56vw, 90.91vw';
+        $html = '<div data-l="canvas"><div data-x="1-6"><img src="' . $path . '" alt="a"><img src="' . $path . '" fetchpriority="high" alt="b">'
+            . '<img src="/assets/own-400.avif" srcset="/assets/own-400.avif 400w, /assets/own-800.avif 800w" loading="lazy" alt="c"></div></div><img src="' . $path . '" alt="d">';
+        $out = $this->k->images->rewrite($html, $this->site->id, 'ru', '(min-width: 50rem) 55vw, 91vw', $layout);
+        $this->assertStringContainsString('alt="a" srcset=', $out);
+        $this->assertStringContainsString('sizes="auto, ' . $half . '"', $out, 'a lazy picture in half the canvas');
+        $this->assertStringContainsString('sizes="' . $half . '" width="1000" height="500" loading="eager"', $out, 'the picture shown first, by the columns only');
+        $this->assertStringContainsString('loading="lazy" alt="c" sizes="auto, ' . $half . '">', $out, 'a picture of the site\'s own with copies gets its sizes too');
+        $this->assertStringContainsString('alt="d" srcset=', $out);
+        $this->assertStringContainsString('sizes="auto, (min-width: 50rem) 55vw, 91vw"', $out, 'outside the canvas, the size the site declares');
     }
 
     public function testTheCacheOfCopiesCleansItselfOfWhatWasAskedLongestAgo(): void

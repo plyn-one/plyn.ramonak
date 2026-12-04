@@ -119,7 +119,7 @@ final class Renderer
             $html = $this->videos->rewrite($html, $site->id, $lang);
         }
         if ($this->images !== null) {
-            $html = $this->images->rewrite($html, $site->id, $lang, self::imageSizes($site));
+            $html = $this->images->rewrite($html, $site->id, $lang, self::imageSizes($site), $this->firstPaint?->layout($html));
         }
         $html = self::preloadFirstPicture($html);
         // last, when the page holds everything it will: its Prastora core's first-paint rules inline (FirstPaint)

@@ -58,15 +58,39 @@ final class Images
      * site declares for the images of its text (site.json media.sizes). A tag ends at the first '>' outside its quoted values,
      * so a value may hold '>', as a media query of sizes does.
      */
-    public function rewrite(string $html, int $siteId, string $lang, ?string $sizes = null): string
+    public function rewrite(string $html, int $siteId, string $lang, ?string $sizes = null, ?Layout $layout = null): string
     {
-        return (string) preg_replace_callback('~<img\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>~i', function (array $m) use ($siteId, $lang, $sizes): string {
+        // with the page's Prastora layout, a picture in a canvas takes the width of its block (Layout); else the declared size
+        $blocks = $layout !== null && stripos($html, '<img') !== false ? Layout::blocks($html) : [];
+        $seen = [];
+        return (string) preg_replace_callback('~<img\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>~i', function (array $m) use ($siteId, $lang, $sizes, $layout, $blocks, &$seen): string {
             $attrs = self::attributes($m[0]);
-            if (isset($attrs['srcset']) || !preg_match(self::MASTER, $attrs['src'] ?? '')) {
+            $src = $attrs['src'] ?? '';
+            $i = $seen[$src] = ($seen[$src] ?? -1) + 1;
+            $chain = $blocks[$src][$i] ?? null;
+            $own = $chain !== null && $layout !== null ? $layout->sizes($chain) : $sizes;
+            if (!preg_match(self::MASTER, $src)) {
+                // a picture of the site's own with copies of its own and no sizes gets them as well
+                return isset($attrs['srcset']) && !isset($attrs['sizes']) && $own !== null ? self::with($m[0], 'sizes', self::lazy($attrs, $own)) : $m[0];
+            }
+            if (isset($attrs['srcset'])) {
                 return $m[0];
             }
-            return $this->tag($siteId, $lang, $attrs['src'], $attrs, $sizes) ?? $m[0];
+            return $this->tag($siteId, $lang, $src, $attrs, $own) ?? $m[0];
         }, $html);
+    }
+
+    /** A lazy picture's sizes begin with auto: a browser that lays it out first takes the width it has (others the rest). @param array<string,string> $attrs */
+    private static function lazy(array $attrs, string $sizes): string
+    {
+        return ($attrs['loading'] ?? '') === 'lazy' && !str_starts_with($sizes, 'auto') ? 'auto, ' . $sizes : $sizes;
+    }
+
+    /** The tag with one more attribute before its end. */
+    private static function with(string $tag, string $name, string $value): string
+    {
+        $end = str_ends_with($tag, '/>') ? -2 : -1;
+        return rtrim(substr($tag, 0, $end)) . ' ' . $name . '="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"' . substr($tag, $end);
     }
 
     /**
@@ -98,6 +122,7 @@ final class Images
         $given = isset($attrs['width']) && ctype_digit((string) $attrs['width']) ? (int) $attrs['width'] : null;
         $attrs['src'] = $url($fallback ? end($fallback) : $widths[0]);
         $attrs['srcset'] = implode(', ', array_map(fn ($x) => $url($x) . ' ' . min($x, $w) . 'w', $widths));
+        $declared = isset($attrs['sizes']);
         $attrs['sizes'] ??= $given !== null ? $given . 'px' : ($sizes ?? '(width <= 50em) 100vw, 50rem');
         $attrs['width'] = (string) ($given ?? $w);
         if (!isset($attrs['height']) || $given !== null && !ctype_digit((string) $attrs['height'])) {
@@ -107,6 +132,9 @@ final class Images
         $first = ($attrs['fetchpriority'] ?? '') === 'high';
         $attrs['loading'] ??= $first ? 'eager' : 'lazy';
         $attrs['decoding'] ??= 'async';
+        if (!$declared && $given === null) {
+            $attrs['sizes'] = self::lazy($attrs, $attrs['sizes']);
+        }
         if (($attrs['alt'] ?? '') === '') {
             $alt = $this->db->value('SELECT alt FROM media_text WHERE media_id = ? AND lang = ?', [$row['id'], $lang]);
             $attrs['alt'] = (string) ($alt ?? '');

@@ -94,6 +94,16 @@ final class FirstPaint
         return $href;
     }
 
+    /** The layout of the page's Prastora core, the one its template marks data-prastora-inline (Media\Layout); null without one. */
+    public function layout(string $html): ?\Ramonak\Media\Layout
+    {
+        if (!preg_match('~<link\b[^>]*\bdata-prastora-inline\b[^>]*>~i', $html, $m) || !preg_match('~\bhref\s*=\s*"(/(?!/)[A-Za-z0-9_./-]+\.min\.css)"~i', $m[0], $h)
+            || str_contains($h[1], '..')) {
+            return null;
+        }
+        return \Ramonak\Media\Layout::ofCore(rtrim($this->publicDir, '/') . $h[1]);
+    }
+
     /** @return array<string,mixed>|null */
     private function index(string $file): ?array
     {
