@@ -36,12 +36,26 @@ final class Text
             }
             foreach (self::strings($value) as $s) {
                 $s = $type === 'html' ? self::plain($s) : self::squeeze($s);
-                if ($s !== '' && !preg_match('~^(https?:)?//\S+$~', $s)) {
+                if ($s !== '' && !preg_match('~^(https?:)?//\S+$~', $s) && !self::echoesTitle($s, $title)) {
                     $parts[] = $s;
                 }
             }
         }
         return ['title' => $title, 'body' => mb_substr(implode("\n", array_unique($parts)), 0, self::BODY_LIMIT)];
+    }
+
+    /**
+     * Whether a short field only says the title again (a crumb, a menu label, an SEO title with the site's name): such
+     * fields would open every passage with the title once more.
+     */
+    private static function echoesTitle(string $s, string $title): bool
+    {
+        if ($title === '' || mb_strlen($s) > 160) {
+            return false;
+        }
+        $s = mb_strtolower($s);
+        $title = mb_strtolower($title);
+        return str_contains($title, $s) || str_starts_with($s, $title);
     }
 
     /** @return list<string> */

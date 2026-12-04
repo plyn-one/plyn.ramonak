@@ -202,5 +202,9 @@ final class SearchTest extends TestCase
         $text = Text::ofFields(['title' => 'T', 'body' => '<p>One&nbsp;two</p><p>three</p>', 'source_url' => 'https://x.test/', 'date' => '2026-01-01', 'author' => 'Anna'],
             ['body' => ['type' => 'html'], 'source_url' => ['type' => 'text', 'translate' => false], 'date' => ['type' => 'date'], 'author' => ['type' => 'text']]);
         $this->assertSame(['title' => 'T', 'body' => "One two\nthree\nAnna"], $text);
+        $echo = Text::ofFields(['title' => 'Проверка красного уведомления', 'crumb' => 'Проверка', 'menu' => 'Проверка красного уведомления',
+            'seo_title' => 'Проверка красного уведомления Интерпола | Бюро', 'lead' => 'Проверим, есть ли уведомление.'],
+            ['crumb' => ['type' => 'text'], 'menu' => ['type' => 'text'], 'seo_title' => ['type' => 'text'], 'lead' => ['type' => 'text']]);
+        $this->assertSame('Проверим, есть ли уведомление.', $echo['body'], 'fields that only say the title again are left out');
     }
 }
