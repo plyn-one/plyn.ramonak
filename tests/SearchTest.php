@@ -208,6 +208,8 @@ final class SearchTest extends TestCase
             'seo_title' => 'Проверка красного уведомления Интерпола | Бюро', 'lead' => 'Проверим, есть ли уведомление.'],
             ['crumb' => ['type' => 'text'], 'menu' => ['type' => 'text'], 'seo_title' => ['type' => 'text'], 'lead' => ['type' => 'text']]);
         $this->assertSame('Проверим, есть ли уведомление.', $echo['body'], 'fields that only say the title again are left out');
+        $lead = Text::ofFields(['title' => 'Статус беженца', 'lead' => 'Статус беженца и защита в Литве.'], ['lead' => ['type' => 'text']]);
+        $this->assertSame('Статус беженца и защита в Литве.', $lead['body'], 'a text that only begins with the title is kept');
     }
 
     /** A kernel whose search has a model of meaning: a few words share a sense, any other word is a sense of its own. */
