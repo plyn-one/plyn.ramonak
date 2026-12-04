@@ -27,7 +27,10 @@ use Ramonak\Kernel;
 use Ramonak\Operation\Actor;
 use Ramonak\Release;
 
-$config = Config::load(getenv('RAMONAK_CONFIG') ?: dirname(__DIR__, 2) . '/shared/config.php');
+// the configuration of the installation: beside releases/ when this is a release (PHP sees current/ as the release it
+// points to, so <base>/releases/<commit>/bin), else beside the engine's own folder
+$installation = basename(dirname(__DIR__, 2)) === 'releases' ? dirname(__DIR__, 3) : dirname(__DIR__, 2);
+$config = Config::load(getenv('RAMONAK_CONFIG') ?: $installation . '/shared/config.php');
 $kernel = new Kernel($config);
 $args = array_slice($argv, 1);
 $out = fn ($v) => fwrite(STDOUT, json_encode($v, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
@@ -120,7 +123,7 @@ try {
             if (basename(dirname(__DIR__, 2)) !== 'releases') {
                 throw new InvalidArgumentException('release: run the bin/ramonak of a release of an installation (<base>/releases/<commit>/bin/ramonak)');
             }
-            $base = dirname(__DIR__, 3);
+            $base = $installation;
             $configFile = getenv('RAMONAK_CONFIG') ?: $base . '/shared/config.php';
             $by = getenv('RAMONAK_BY') ?: get_current_user();
             foreach ($args as $a) {
