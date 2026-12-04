@@ -11,6 +11,7 @@ declare(strict_types=1);
 //   op <site> <operation> [json|-] run one operation as the installation's administrator (actor cli); - reads the json from stdin
 //   media:add <site> <file>...    each file into the media library (an image as AVIF), with alt from --alt='{"ru": "..."}'
 //   search:sync [limit]           bring the search of the sites that declare it up to their publications (jobs:run does too)
+//   search:embed [limit]          give the documents of the search their meaning by the model of search_embeddings (jobs:run does too)
 //   cache:purge <site>            remove a site's built pages
 //   htaccess                      write public/.htaccess from the configuration
 require dirname(__DIR__) . '/vendor/autoload.php';
@@ -41,6 +42,10 @@ try {
             $result = ['templates_purged' => $templates] + $kernel->queue->run($kernel->jobHandlers(), (int) ($args[1] ?? 20));
             // the search follows what was published, moved or removed since the last run
             $result['search'] = $kernel->search->sync();
+            // then the meaning of what changed, a portion each run
+            if ($kernel->search->meaning !== null) {
+                $result['meaning'] = $kernel->search->meaning->embed(40);
+            }
             $expired = $config->require('var_dir') . '/forms-expired';
             if (!is_file($expired) || filemtime($expired) < time() - 30 * 86400) {
                 // entries are kept for months, so once a month is precise enough
@@ -83,6 +88,16 @@ try {
             } while (!isset($args[1]) && $done['indexed'] + $done['removed'] > 0);
             $out($total);
             break;
+        case 'search:embed':
+            // the meaning of every document that has none, or of [limit] of them
+            $meaning = $kernel->search->meaning ?? throw new InvalidArgumentException('search:embed: no search_embeddings in the configuration');
+            $total = ['embedded' => 0, 'passages' => 0];
+            do {
+                $done = $meaning->embed((int) ($args[1] ?? 40));
+                $total = ['embedded' => $total['embedded'] + $done['embedded'], 'passages' => $total['passages'] + $done['passages']] + (isset($done['error']) ? ['error' => $done['error']] : []);
+            } while (!isset($args[1]) && $done['embedded'] > 0 && !isset($done['error']));
+            $out($total);
+            break;
         case 'cache:purge':
             $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('cache:purge <site>');
             $out(['pages_removed' => $kernel->cache->purgeSite($site->id)]);
@@ -93,7 +108,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | cache:purge <site> | htaccess\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | cache:purge <site> | htaccess\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {

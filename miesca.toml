@@ -99,6 +99,10 @@ kola = "usie"
 "file:src/Search/Text.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Russian.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/English.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Search/Meaning.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Search/Embedder.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Search/CloudflareEmbedder.php" = { faza = "ściah", rola = "prajava" }
+"file:migrations/005-search-meaning.sql" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Belarusian.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Mcp.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/SearchTest.php" = { faza = "ściah", rola = "prajava" }

@@ -46,7 +46,7 @@ final class Mcp
                 'initialize' => $this->initialize($site, $params),
                 'ping' => new \stdClass(),
                 'tools/list' => ['tools' => $this->tools($site)],
-                'tools/call' => $this->call($site, $params),
+                'tools/call' => $this->call($site, $params, $request->client),
                 default => throw new \DomainException('Method not found', -32601),
             };
         } catch (\DomainException $e) {
@@ -85,7 +85,7 @@ final class Mcp
         $readOnly = ['readOnlyHint' => true, 'openWorldHint' => false];
         return [
             ['name' => 'search_site', 'title' => 'Search the site',
-                'description' => 'Find published pages of ' . $site->primaryDomain() . ' by words, in any of their forms. Returns titles, URLs and a passage of each.',
+                'description' => 'Find published pages of ' . $site->primaryDomain() . ' by words in any of their forms and, where the site has it, by meaning. Returns titles, URLs and a passage of each.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'query' => ['type' => 'string', 'description' => 'What to look for, in words of the site\'s languages'],
                     'lang' => ['type' => 'string', 'enum' => $langs, 'description' => 'Only pages in this language; every language when left out'],
@@ -99,7 +99,7 @@ final class Mcp
         ];
     }
 
-    private function call(Site $site, array $params): array
+    private function call(Site $site, array $params, string $client = ''): array
     {
         $args = is_array($params['arguments'] ?? null) ? $params['arguments'] : [];
         switch ((string) ($params['name'] ?? '')) {
@@ -109,7 +109,7 @@ final class Mcp
                     throw new \DomainException('query is required', -32602);
                 }
                 $lang = isset($args['lang']) && isset($site->languages[(string) $args['lang']]) ? (string) $args['lang'] : null;
-                $found = $this->index->search($site, $lang, $query, 1, max(1, min(20, (int) ($args['limit'] ?? 10))));
+                $found = $this->index->search($site, $lang, $query, 1, max(1, min(20, (int) ($args['limit'] ?? 10))), $client);
                 $results = array_map(fn ($r) => ['title' => $r['title'], 'url' => $r['url'], 'lang' => $r['lang'],
                     'passage' => html_entity_decode(strip_tags($r['snippet']), ENT_QUOTES | ENT_HTML5, 'UTF-8')], $found['results']);
                 $data = ['query' => $found['query'], 'total' => $found['total'], 'results' => $results];

@@ -137,6 +137,11 @@ final class Db
         $sql = (string) preg_replace_callback('/\{\{FULLTEXT (\w+) ON (\w+) \((\w+)\)\}\}/', fn (array $m) => $mysql
             ? "CREATE FULLTEXT INDEX {$m[1]} ON {$m[2]} ({$m[3]})"
             : "CREATE VIRTUAL TABLE {$m[1]} USING fts5({$m[3]})", $sql);
+        // {{VECTOR n}}: a vector of n numbers, MariaDB's own type where it has one (11.7 and later), else bytes;
+        // {{VECTOR_INDEX name ON table (column)}}: its index by cosine distance, nothing without the type
+        $sql = (string) preg_replace_callback('/\{\{VECTOR (\d+)\}\}/', fn (array $m) => $this->vectors() ? "VECTOR({$m[1]})" : ($mysql ? 'LONGBLOB' : 'BLOB'), $sql);
+        $sql = (string) preg_replace_callback('/\{\{VECTOR_INDEX (\w+) ON (\w+) \((\w+)\)\}\}/', fn (array $m) => $this->vectors()
+            ? "ALTER TABLE {$m[2]} ADD VECTOR INDEX IF NOT EXISTS {$m[1]} ({$m[3]}) DISTANCE=cosine" : '', $sql);
         return strtr($sql, [
             '{{ID}}' => $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT',
             '{{REF}}' => $mysql ? 'BIGINT UNSIGNED' : 'INTEGER',
@@ -145,6 +150,18 @@ final class Db
             '{{JSON}}' => $mysql ? 'LONGTEXT' : 'TEXT',
             '{{TABLE}}' => $mysql ? 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci' : '',
         ]);
+    }
+
+    private ?bool $vectors = null;
+
+    /** Whether the database has a type for vectors and their distance (MariaDB 11.7 and later): the search by meaning. */
+    public function vectors(): bool
+    {
+        if ($this->vectors === null) {
+            $version = $this->driver === 'mysql' ? (string) $this->value('SELECT VERSION()') : '';
+            $this->vectors = str_contains(strtolower($version), 'mariadb') && version_compare((string) strtok($version, '-'), '11.7', '>=');
+        }
+        return $this->vectors;
     }
 
     public function now(): int

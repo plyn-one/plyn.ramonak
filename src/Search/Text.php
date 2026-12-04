@@ -55,7 +55,7 @@ final class Text
         }
         $s = mb_strtolower($s);
         $title = mb_strtolower($title);
-        return str_contains($title, $s) || str_starts_with($s, $title);
+        return str_contains($title, $s) || (str_starts_with($s, $title) && str_contains($s, ' | '));
     }
 
     /** @return list<string> */
