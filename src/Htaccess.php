@@ -6,11 +6,27 @@ namespace Ramonak;
 /**
  * The .htaccess of the document root: built pages are sent by the web server (LiteSpeed or Apache) without PHP; the rest
  * goes to index.php. Written by bin/ramonak htaccess from the configuration, as noindex depends on it.
+ *
+ * A host where every domain shares one document root (Uberspace 8) can still give another application, such as the
+ * statistics of a site, a host of its own: host_folders in the configuration names each such host and the folder of
+ * the document root it is answered from. The folder holds its own .htaccess with RewriteEngine On, so these rules stop
+ * at it; through the site's own hosts the folder is not found.
  */
 final class Htaccess
 {
-    public static function render(bool $experimental, string $cacheDir = '_cache'): string
+    /** @param array<string,string> $hostFolders host => folder of the document root */
+    public static function render(bool $experimental, string $cacheDir = '_cache', array $hostFolders = []): string
     {
+        $hosts = '';
+        foreach ($hostFolders as $host => $folder) {
+            if (!preg_match('/^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/', (string) $host) || !preg_match('/^[a-z0-9][a-z0-9-]{0,62}$/', (string) $folder) || $folder === $cacheDir) {
+                throw new \InvalidArgumentException("host_folders: {$host} => {$folder} is not a host and a folder of the document root");
+            }
+            $h = str_replace('.', '\\.', (string) $host);
+            $hosts .= "\n  # {$host}: another application, answered from the folder {$folder}/\n"
+                . "  RewriteCond %{HTTP_HOST} ^{$h}\$ [NC]\n  RewriteCond %{REQUEST_URI} !^/{$folder}/\n  RewriteRule ^(.*)\$ {$folder}/\$1 [L]\n"
+                . "  RewriteCond %{HTTP_HOST} !^{$h}\$ [NC]\n  RewriteRule ^{$folder}(/|\$) - [R=404,L]\n";
+        }
         $robots = $experimental ? "\n<IfModule mod_headers.c>\n  Header always set X-Robots-Tag \"noindex, nofollow\"\n</IfModule>\n"
             : "\n<IfModule mod_headers.c>\n  Header always set Strict-Transport-Security \"max-age=31536000\"\n</IfModule>\n";
         return <<<HT
@@ -26,7 +42,7 @@ AddDefaultCharset utf-8
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !=https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
-
+{$hosts}
   # the built pages are reached only through their addresses
   RewriteCond %{THE_REQUEST} \\s/{$cacheDir}/ [NC]
   RewriteRule ^ - [R=404,L]

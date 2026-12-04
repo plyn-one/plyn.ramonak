@@ -89,8 +89,8 @@ try {
             break;
         case 'htaccess':
             $file = dirname(__DIR__) . '/public/.htaccess';
-            file_put_contents($file, Htaccess::render($config->experimental()));
-            $out(['written' => $file, 'experimental' => $config->experimental()]);
+            file_put_contents($file, Htaccess::render($config->experimental(), '_cache', (array) $config->get('host_folders', [])));
+            $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
             fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | cache:purge <site> | htaccess\n");
