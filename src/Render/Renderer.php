@@ -65,7 +65,12 @@ final class Renderer
         if (preg_match('/^[0-9]{1,6}$/', $number) && (int) $number > 1) {
             $context['seo']['canonical'] = $site->url($path) . '?page=' . (int) $number;
         }
-        $html = $this->finish($site, $lang, $this->env($site)->render((string) ($kind['template'] ?? $route['kind'] . '.twig'), $context));
+        try {
+            $html = $this->finish($site, $lang, $this->env($site)->render((string) ($kind['template'] ?? $route['kind'] . '.twig'), $context));
+        } catch (\Twig\Error\RuntimeError $e) {
+            // not_found() in the template: Twig wraps what a function throws
+            throw $e->getPrevious() instanceof NotFound ? $e->getPrevious() : $e;
+        }
         return ['html' => $html, 'deps' => array_keys($this->deps)];
     }
 
@@ -138,7 +143,7 @@ final class Renderer
             return $this->env($site)->render($template, ['site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang,
                 'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]],
                 'languages' => $this->languageLinks($site, 0, $lang),
-                'seo' => ['title' => $site->name($lang), 'description' => '', 'canonical' => $site->url('/'), 'alternates' => [], 'x_default' => null,
+                'seo' => ['title' => $site->name($lang), 'description' => '', 'canonical' => null, 'alternates' => [], 'x_default' => null,
                     'indexable' => false, 'locale' => $lang, 'og_type' => 'website', 'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null]]);
         } catch (\Twig\Error\LoaderError) {
             return '<!doctype html><title>404</title><h1>404</h1>';
@@ -462,6 +467,10 @@ final class Renderer
         $twig->addFunction(new TwigFunction('count_items', function (array $context, string $kind) use ($site): int {
             return $this->count($site, (string) ($context['site']['lang'] ?? $site->defaultLanguage), $kind);
         }, ['needs_context' => true]));
+        // a template that finds its address asks for what the page does not have (?page past the last) answers 404
+        $twig->addFunction(new TwigFunction('not_found', function (): never {
+            throw new NotFound();
+        }));
         $twig->addFunction(new TwigFunction('path', function (array $context, string $itemKey) use ($site): ?string {
             $id = $this->db->value('SELECT id FROM item WHERE site_id = ? AND item_key = ?', [$site->id, $itemKey]);
             if ($id === null) {

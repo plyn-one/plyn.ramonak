@@ -14,6 +14,9 @@ final class HtaccessTest extends TestCase
         $ht = Htaccess::render(false);
         $this->assertStringNotContainsString('HTTP_HOST} ^', $ht);
         $this->assertStringContainsString('RewriteRule ^ index.php [L]', $ht);
+        // the web server's own 404 is the site's not-found page, and the rule that refused is not applied to it again
+        $this->assertStringContainsString("ErrorDocument 404 /index.php\n", $ht);
+        $this->assertStringContainsString("  RewriteCond %{ENV:REDIRECT_STATUS} ^\$\n  RewriteCond %{THE_REQUEST}", $ht);
     }
 
     public function testAHostIsAnsweredFromItsFolderBeforeTheSite(): void

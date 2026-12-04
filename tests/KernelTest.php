@@ -237,6 +237,19 @@ final class KernelTest extends TestCase
         $this->assertSame(405, $this->get('/uslugi/asylum', method: 'DELETE')->status);
     }
 
+    public function testAPagePastTheLastOfAListIsNotFound(): void
+    {
+        $this->page('home', 'home', '/', ['title' => 'Бюро']);
+        $this->assertSame(200, $this->get('/', query: 'page=1')->status);
+        $past = $this->get('/', query: 'page=2');
+        $this->assertSame(404, $past->status, 'not_found() in the template: the page has no second page of news');
+        $this->assertStringContainsString('<h1>404</h1>', $past->body);
+        $this->assertSame(404, $this->get('/', query: 'page=x')->status);
+        // a missing page names no canonical address: it has none
+        $this->assertStringNotContainsString('rel="canonical"', $past->body);
+        $this->assertStringNotContainsString('og:url', $past->body);
+    }
+
     public function testAnUnpublishedItemIsDeletedForGood(): void
     {
         $this->page('old', 'page', '/old', ['title' => 'Старая']);

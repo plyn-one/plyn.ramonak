@@ -2,5 +2,10 @@
 {% block main %}
 <h1>{{ page.fields.title }}</h1>
 {{ page.fields.body|raw }}
-<ul class="news">{% for n in items('news', {limit: 5}) %}<li><a href="{{ n.path }}">{{ n.fields.title }}</a></li>{% endfor %}</ul>
+{# the news in pages of five (?page=N); a page past the last is not found #}
+{% set per = 5 %}
+{% set pages = max(1, (count_items('news') + per - 1) // per) %}
+{% set asked = request.query.page ?? '1' %}
+{% if not (asked matches '/^[1-9][0-9]{0,5}$/') or asked > pages %}{% do not_found() %}{% endif %}
+<ul class="news">{% for n in items('news', {limit: per, offset: (asked - 1) * per}) %}<li><a href="{{ n.path }}">{{ n.fields.title }}</a></li>{% endfor %}</ul>
 {% endblock %}

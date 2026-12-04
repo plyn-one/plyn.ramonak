@@ -22,6 +22,7 @@ use Ramonak\Media\Codec;
 use Ramonak\Media\Images;
 use Ramonak\Media\Videos;
 use Ramonak\Operation\Operations;
+use Ramonak\Render\NotFound;
 use Ramonak\Render\PageCache;
 use Ramonak\Render\Renderer;
 use Ramonak\Render\Sitemap;
@@ -246,7 +247,11 @@ final class Kernel
         if ($this->publication->current((int) $route['item_id'], (string) $route['lang']) === null) {
             return $this->notFound($site, (string) $route['lang']);
         }
-        $page = $this->renderer()->page($site, $route, self::requestQuery($request->query));
+        try {
+            $page = $this->renderer()->page($site, $route, self::requestQuery($request->query));
+        } catch (NotFound) {
+            return $this->notFound($site, (string) $route['lang']);
+        }
         if ($request->method === 'GET' && $request->query === '' && $request->host === $site->primaryDomain() && ($site->declaration['build'] ?? true)) {
             $this->cache->store($site->id, $request->host, $path, $page['html'], $page['deps']);
         }

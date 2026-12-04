@@ -4,15 +4,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ seo.title }}</title>
 {% if seo.description %}<meta name="description" content="{{ seo.description }}">
-{% endif %}<link rel="canonical" href="{{ seo.canonical }}">
-{% for a in seo.alternates %}<link rel="alternate" hreflang="{{ a.lang }}" href="{{ a.url }}">
+{% endif %}{% if seo.canonical %}<link rel="canonical" href="{{ seo.canonical }}">
+{% endif %}{% for a in seo.alternates %}<link rel="alternate" hreflang="{{ a.lang }}" href="{{ a.url }}">
 {% endfor %}{% if seo.x_default %}<link rel="alternate" hreflang="x-default" href="{{ seo.x_default }}">
 {% endif %}{% if seo.robots is defined and seo.robots %}<meta name="robots" content="{{ seo.robots }}">
 {% elseif not seo.indexable %}<meta name="robots" content="noindex, nofollow">
 {% endif %}{% if site.search is defined and site.search %}<link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="{{ site.name }}">
 {% endif %}<meta property="og:title" content="{{ seo.title }}">
-<meta property="og:url" content="{{ seo.canonical }}">
-<meta property="og:locale" content="{{ seo.locale }}">
+{% if seo.canonical %}<meta property="og:url" content="{{ seo.canonical }}">
+{% endif %}<meta property="og:locale" content="{{ seo.locale }}">
 <meta property="og:type" content="{{ seo.og_type }}">
 <meta property="og:site_name" content="{{ seo.site_name }}">
 {% if seo.image %}<meta property="og:image" content="{{ seo.image }}">

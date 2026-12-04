@@ -25,7 +25,7 @@ final class Htaccess
             $h = str_replace('.', '\\.', (string) $host);
             $hosts .= "\n  # {$host}: another application, answered from the folder {$folder}/\n"
                 . "  RewriteCond %{HTTP_HOST} ^{$h}\$ [NC]\n  RewriteCond %{REQUEST_URI} !^/{$folder}/\n  RewriteRule ^(.*)\$ {$folder}/\$1 [L]\n"
-                . "  RewriteCond %{HTTP_HOST} !^{$h}\$ [NC]\n  RewriteRule ^{$folder}(/|\$) - [R=404,L]\n";
+                . "  RewriteCond %{ENV:REDIRECT_STATUS} ^\$\n  RewriteCond %{HTTP_HOST} !^{$h}\$ [NC]\n  RewriteRule ^{$folder}(/|\$) - [R=404,L]\n";
         }
         $robots = $experimental ? "\n<IfModule mod_headers.c>\n  Header always set X-Robots-Tag \"noindex, nofollow\"\n</IfModule>\n"
             : "\n<IfModule mod_headers.c>\n  Header always set Strict-Transport-Security \"max-age=31536000\"\n</IfModule>\n";
@@ -34,6 +34,8 @@ final class Htaccess
 Options -Indexes -MultiViews
 DirectoryIndex index.php
 AddDefaultCharset utf-8
+# a 404 of the web server itself (an address its rules refuse) gets the site's own not-found page
+ErrorDocument 404 /index.php
 {$robots}
 <IfModule mod_rewrite.c>
   RewriteEngine On
@@ -43,7 +45,8 @@ AddDefaultCharset utf-8
   RewriteCond %{HTTP:X-Forwarded-Proto} !=https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 {$hosts}
-  # the built pages are reached only through their addresses
+  # the built pages are reached only through their addresses (not again for the not-found page that answers it)
+  RewriteCond %{ENV:REDIRECT_STATUS} ^\$
   RewriteCond %{THE_REQUEST} \\s/{$cacheDir}/ [NC]
   RewriteRule ^ - [R=404,L]
 
