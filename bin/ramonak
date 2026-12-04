@@ -157,7 +157,7 @@ try {
                     foreach (array_column($kernel->db->all("SELECT domain FROM site_domain WHERE role = 'primary' ORDER BY domain"), 'domain') as $domain) {
                         $code = trim((string) shell_exec('curl -s -o /dev/null -L --max-redirs 3 --max-time 30 -w %{http_code} ' . escapeshellarg('https://' . $domain . '/')));
                         if ($code !== '200') {
-                            $failing[] = "{$domain} ({$code})";
+                            $failing[$domain] = $code;
                         }
                     }
                     return $failing;

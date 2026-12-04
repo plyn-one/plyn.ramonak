@@ -9,8 +9,8 @@ namespace Ramonak;
  * The installation keeps each release in releases/<first 12 of its commit>, the running one linked as current, and its
  * own state in var/. A release is built beside the running one (its code, vendor/, RELEASE), its migrations run, the
  * .htaccess of the document root is written when the release makes it differently (the old one kept in var/), current
- * is switched at once, built pages are removed, and the home of every site must answer 200: else current goes back by
- * itself. Only one release or rollback runs at a time (var/release.lock); a second is refused and told who holds it.
+ * is switched at once, built pages are removed, and the home of every site that answered 200 before must answer 200 after:
+ * else current goes back by itself (a site that did not answer before, such as one whose domain lapsed, holds no release). Only one release or rollback runs at a time (var/release.lock); a second is refused and told who holds it.
  * Every step that changes the installation is logged in var/releases.log, one JSON line each; the last releases are
  * kept (releases_keep, 5 by default), with the running and the previous one always, the others removed.
  */
@@ -20,7 +20,7 @@ final class Release
      * @param \Closure(string $commit, string $into): void $fetch       puts the tree of the commit into the folder
      * @param \Closure(string $release, ?string $from): void $vendor    gives the release its vendor/, from the running one when it can
      * @param \Closure(string $release, list<string> $args): int $run   runs bin/ramonak of a release, answering its exit code
-     * @param \Closure(): list<string> $probe                           the sites whose home does not answer 200
+     * @param \Closure(): array<string,string> $probe                   the sites whose home does not answer 200, each with its answer
      */
     public function __construct(
         private string $base,
@@ -52,10 +52,12 @@ final class Release
                 $this->log(['by' => $by, 'from' => $from, 'to' => $name, 'result' => 'migration_failed']);
                 throw new OperationError('release_migration', "The migrations of {$name} failed: current stays {$from}", 500);
             }
+            // a release is held only to the sites that answer now
+            $broken = ($this->probe)();
             $htaccess = $this->writeHtaccess($dir);
             $this->switchTo($name);
             ($this->run)($dir, ['cache:purge']);
-            $failing = ($this->probe)();
+            $failing = array_diff_key(($this->probe)(), $broken);
             if ($failing && $from !== null) {
                 $this->switchTo($from);
                 if ($htaccess !== null) {
@@ -63,10 +65,10 @@ final class Release
                 }
                 ($this->run)($this->base . '/releases/' . $from, ['cache:purge']);
                 $this->log(['by' => $by, 'from' => $from, 'to' => $name, 'result' => 'returned', 'failing' => $failing]);
-                throw new OperationError('release_failing', "{$name} did not answer on " . implode(', ', $failing) . ": current went back to {$from}", 500);
+                throw new OperationError('release_failing', "{$name} did not answer on " . self::answers($failing) . ": current went back to {$from}", 500);
             }
-            $this->log(['by' => $by, 'from' => $from, 'to' => $name, 'commit' => $commit, 'result' => 'released', 'htaccess_saved' => $htaccess]);
-            return ['release' => $name, 'from' => $from, 'htaccess_saved' => $htaccess, 'removed' => $this->prune($name, $from)];
+            $this->log(['by' => $by, 'from' => $from, 'to' => $name, 'commit' => $commit, 'result' => 'released', 'htaccess_saved' => $htaccess, 'not_answering' => $broken]);
+            return ['release' => $name, 'from' => $from, 'htaccess_saved' => $htaccess, 'not_answering_before' => $broken, 'removed' => $this->prune($name, $from)];
         });
     }
 
@@ -229,6 +231,12 @@ final class Release
             }
         }
         return $removed;
+    }
+
+    /** @param array<string,string> $failing */
+    private static function answers(array $failing): string
+    {
+        return implode(', ', array_map(fn ($site, $answer) => "{$site} ({$answer})", array_keys($failing), $failing));
     }
 
     private function lockFile(): string

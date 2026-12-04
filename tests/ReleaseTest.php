@@ -12,8 +12,10 @@ final class ReleaseTest extends TestCase
 {
     private string $base;
     private string $root;
-    /** @var list<string> */
+    /** @var array<string,string> the sites that do not answer once the new release runs */
     private array $failing = [];
+    /** @var array<string,string> the sites that do not answer whatever runs */
+    private array $broken = [];
     /** @var list<string> */
     private array $ran = [];
     private int $migrateCode = 0;
@@ -62,7 +64,7 @@ final class ReleaseTest extends TestCase
                 }
                 return 0;
             },
-            probe: fn (): array => $this->failing,
+            probe: fn (): array => $this->broken + ($this->current() === 'aaaaaaaaaaaa' ? [] : $this->failing),
             keep: $keep);
     }
 
@@ -109,7 +111,7 @@ final class ReleaseTest extends TestCase
 
     public function testAReleaseWhoseSitesDoNotAnswerGoesBackByItself(): void
     {
-        $this->failing = ['michalevic.org'];
+        $this->failing = ['michalevic.org' => '500'];
         try {
             $this->release()->release(str_repeat('b', 40), 'test');
             $this->fail('a failing release stayed');
@@ -118,6 +120,14 @@ final class ReleaseTest extends TestCase
         }
         $this->assertSame('aaaaaaaaaaaa', $this->current());
         $this->assertSame("old rules\n", file_get_contents($this->root . '/.htaccess'), 'the old .htaccess is back');
+    }
+
+    public function testASiteThatDidNotAnswerBeforeHoldsNoRelease(): void
+    {
+        $this->broken = ['lapsed.example' => '000'];
+        $result = $this->release()->release(str_repeat('b', 40), 'test');
+        $this->assertSame('bbbbbbbbbbbb', $this->current());
+        $this->assertSame(['lapsed.example' => '000'], $result['not_answering_before']);
     }
 
     public function testAFailedMigrationSwitchesNothing(): void
