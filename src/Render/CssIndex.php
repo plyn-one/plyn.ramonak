@@ -227,12 +227,14 @@ final class CssIndex
                 $i = $end === false ? $n : $end + 1;
                 continue;
             }
+            // a stop at depth 0 ends the reading before it could close a bracket, so ')' and ']' end what they close
+            if ($depth === 0 && str_contains($stops, $c)) {
+                return $i;
+            }
             if ($c === '(' || $c === '[') {
                 $depth++;
             } elseif ($c === ')' || $c === ']') {
                 $depth--;
-            } elseif ($depth === 0 && str_contains($stops, $c)) {
-                return $i;
             }
         }
         return $i;
