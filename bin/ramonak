@@ -11,7 +11,12 @@ declare(strict_types=1);
 //   op <site> <operation> [json|-] run one operation as the installation's administrator (actor cli); - reads the json from stdin
 //   media:add <site> <file>...    each file into the media library (an image as AVIF), with alt from --alt='{"ru": "..."}'
 //   search:sync [limit]           bring the search of the sites that declare it up to their publications (jobs:run does too)
-//   cache:purge <site>            remove a site's built pages
+//   cache:purge [site]            remove a site's built pages, or every site's
+//   release <commit> [--by=name]  build the release of that commit of plyn-one/plyn.ramonak beside the running one, migrate,
+//                                 write the document root's .htaccess, switch current, purge, check every site's home and go
+//                                 back by itself if one fails; one at a time (Release)
+//   release:rollback [--by=name]  back to the previous release
+//   release:status                the running and previous release, a release in progress, the last of the log
 //   htaccess                      write public/.htaccess from the configuration
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -19,6 +24,7 @@ use Ramonak\Config;
 use Ramonak\Htaccess;
 use Ramonak\Kernel;
 use Ramonak\Operation\Actor;
+use Ramonak\Release;
 
 $config = Config::load(getenv('RAMONAK_CONFIG') ?: dirname(__DIR__, 2) . '/shared/config.php');
 $kernel = new Kernel($config);
@@ -84,8 +90,69 @@ try {
             $out($total);
             break;
         case 'cache:purge':
-            $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('cache:purge <site>');
-            $out(['pages_removed' => $kernel->cache->purgeSite($site->id)]);
+            $keys = isset($args[1]) ? [$args[1]] : $kernel->sites->keys();
+            $removed = [];
+            foreach ($keys as $key) {
+                $site = $kernel->sites->byKey($key) ?? throw new InvalidArgumentException("cache:purge [site]: no site {$key}");
+                $removed[$key] = $kernel->cache->purgeSite($site->id);
+            }
+            $out(isset($args[1]) ? ['pages_removed' => $removed[$args[1]]] : ['pages_removed' => $removed]);
+            break;
+        case 'release':
+        case 'release:rollback':
+        case 'release:status':
+            // an installation keeps its releases in releases/<commit> beside current, shared/ and var/
+            if (basename(dirname(__DIR__, 2)) !== 'releases') {
+                throw new InvalidArgumentException('release: run the bin/ramonak of a release of an installation (<base>/releases/<commit>/bin/ramonak)');
+            }
+            $base = dirname(__DIR__, 3);
+            $configFile = getenv('RAMONAK_CONFIG') ?: $base . '/shared/config.php';
+            $by = getenv('RAMONAK_BY') ?: get_current_user();
+            foreach ($args as $a) {
+                if (str_starts_with($a, '--by=')) {
+                    $by = substr($a, 5);
+                }
+            }
+            $release = new Release($base, (string) $config->get('public_dir', dirname((string) $config->require('cache_dir'))),
+                fetch: function (string $commit, string $into): void {
+                    $url = 'https://codeload.github.com/plyn-one/plyn.ramonak/tar.gz/' . $commit;
+                    exec('bash -o pipefail -c ' . escapeshellarg('curl -sfL ' . escapeshellarg($url) . ' | tar xz -C ' . escapeshellarg($into) . ' --strip-components=1'), $o, $code);
+                    if ($code !== 0) {
+                        throw new Ramonak\OperationError('release_fetch', "Could not fetch {$commit} of plyn-one/plyn.ramonak", 502);
+                    }
+                },
+                vendor: function (string $release, ?string $from): void {
+                    // the running release's vendor/ when the dependencies are the same, else installed afresh
+                    if ($from !== null && is_dir($from . '/vendor') && @file_get_contents($from . '/composer.lock') === @file_get_contents($release . '/composer.lock')) {
+                        exec('cp -a ' . escapeshellarg($from . '/vendor') . ' ' . escapeshellarg($release . '/vendor'), $o, $code);
+                    } else {
+                        exec('composer install --no-dev --no-interaction --no-progress --quiet -d ' . escapeshellarg($release), $o, $code);
+                    }
+                    if ($code !== 0) {
+                        throw new Ramonak\OperationError('release_vendor', 'Could not give the release its vendor/', 500);
+                    }
+                },
+                run: function (string $release, array $args) use ($configFile): int {
+                    exec('RAMONAK_CONFIG=' . escapeshellarg($configFile) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($release . '/bin/ramonak') . ' '
+                        . implode(' ', array_map('escapeshellarg', $args)) . ' >/dev/null 2>&1', $o, $code);
+                    return $code;
+                },
+                probe: function () use ($kernel): array {
+                    $failing = [];
+                    foreach (array_column($kernel->db->all("SELECT domain FROM site_domain WHERE role = 'primary' ORDER BY domain"), 'domain') as $domain) {
+                        $code = trim((string) shell_exec('curl -s -o /dev/null -L --max-redirs 3 --max-time 30 -w %{http_code} ' . escapeshellarg('https://' . $domain . '/')));
+                        if ($code !== '200') {
+                            $failing[] = "{$domain} ({$code})";
+                        }
+                    }
+                    return $failing;
+                },
+                keep: (int) $config->get('releases_keep', 5));
+            $out(match ($args[0]) {
+                'release' => $release->release($args[1] ?? throw new InvalidArgumentException('release <commit> [--by=name]'), $by),
+                'release:rollback' => $release->rollback($by),
+                default => $release->status(),
+            });
             break;
         case 'htaccess':
             $file = dirname(__DIR__) . '/public/.htaccess';
@@ -93,7 +160,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | cache:purge <site> | htaccess\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {
