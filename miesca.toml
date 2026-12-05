@@ -47,6 +47,8 @@ kola = "usie"
 "file:src/Content/Routes.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Db.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Htaccess.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Csp.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/CspTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Release.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/ReleaseTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/HtaccessTest.php" = { faza = "ściah", rola = "prajava" }

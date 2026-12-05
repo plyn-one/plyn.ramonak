@@ -54,6 +54,8 @@ final class Kernel
     public readonly ?Images $images;
     /** videos of YouTube in pages: a cover and a link until the visitor presses play */
     public readonly Videos $videos;
+    /** the Content-Security-Policy of the sites (config csp, site.json csp) */
+    public readonly Csp $csp;
     /** @var (\Closure(string):?string)|null a stand-in for fetching a URL (covers of videos), for tests */
     public ?\Closure $fetch = null;
     private ?Renderer $renderer = null;
@@ -74,7 +76,10 @@ final class Kernel
         $this->routes = new Routes($this->db);
         $this->cache = new PageCache($this->db, (string) $config->require('cache_dir'));
         $this->queue = new Queue($this->db);
-        $this->templates = new TemplateWatch($this->db, $this->sites, $this->cache, $var, dirname(__DIR__) . '/templates');
+        $this->csp = new Csp($config->get('csp'), dirname(__DIR__) . '/templates');
+        // built pages hold the meta of their styles: a change of a site's policy makes them out of date as a template's does
+        $this->templates = new TemplateWatch($this->db, $this->sites, $this->cache, $var, dirname(__DIR__) . '/templates',
+            fn (Site $site): string => $this->csp->signature($site));
         $mediaDir = (string) $config->get('media_dir', '');
         $codec ??= AvifCodec::usable() ? new AvifCodec() : null;
         $quality = (int) $config->get('media_quality', 55);
@@ -165,7 +170,7 @@ final class Kernel
         return $this->renderer ??= new Renderer($this->db, $this->publication, $this->routes, (string) $this->config->require('var_dir'),
             $this->config->experimental(), (bool) $this->config->get('template_auto_reload', false), null, $this->images, $this->videos,
             // the document root, where a page's Prastora core lies: public_dir, else the folder of the built pages' cache_dir
-            new \Ramonak\Render\FirstPaint((string) $this->config->get('public_dir', dirname((string) $this->config->require('cache_dir')))));
+            new \Ramonak\Render\FirstPaint((string) $this->config->get('public_dir', dirname((string) $this->config->require('cache_dir')))), $this->csp);
     }
 
     public function handle(Request $request): Response
@@ -176,6 +181,11 @@ final class Kernel
         }
         foreach ($this->config->securityHeaders() as $name => $value) {
             $response->headers[$name] = $value;
+        }
+        // the same policy the web server gives the site's built pages (Htaccess)
+        $site = $this->sites->byHost($request->host);
+        if ($site !== null && ($csp = $this->csp->header($site)) !== null) {
+            $response->headers[$csp[0]] = $csp[1];
         }
         return $response;
     }

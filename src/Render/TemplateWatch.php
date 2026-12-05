@@ -15,7 +15,9 @@ use Ramonak\Sites;
  */
 final class TemplateWatch
 {
-    public function __construct(private Db $db, private Sites $sites, private PageCache $cache, private string $varDir, private string $frameworkDir) {}
+    /** @param ?\Closure(Site):string $also what else a site's built pages are made with (its Content-Security-Policy) */
+    public function __construct(private Db $db, private Sites $sites, private PageCache $cache, private string $varDir, private string $frameworkDir,
+        private ?\Closure $also = null) {}
 
     /** The templates directory of a site, as the renderer reads it. */
     public function siteDir(Site $site): string
@@ -23,10 +25,12 @@ final class TemplateWatch
         return $site->dir . '/' . ($site->declaration['templates'] ?? 'templates');
     }
 
-    /** The fingerprint of a site's templates and the framework's: a hash of every file's path and content. */
+    /** The fingerprint of a site's templates and the framework's: a hash of every file's path and content, and of what else its pages are made with. */
     public function fingerprint(Site $site): string
     {
-        return self::of([$this->siteDir($site), $this->frameworkDir]);
+        $templates = self::of([$this->siteDir($site), $this->frameworkDir]);
+        // a site whose pages depend on nothing else keeps the fingerprint it had: no purge on the release that brings this
+        return $this->also === null || ($also = ($this->also)($site)) === 'off' ? $templates : hash('sha256', $templates . "\0" . $also);
     }
 
     /** @param list<string> $dirs */

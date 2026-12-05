@@ -35,6 +35,7 @@ final class Renderer
         private ?\Ramonak\Media\Images $images = null,
         private ?\Ramonak\Media\Videos $videos = null,
         private ?FirstPaint $firstPaint = null,
+        private ?\Ramonak\Csp $csp = null,
     ) {
         $this->indexing ??= new Indexing($db);
     }
@@ -112,7 +113,7 @@ final class Renderer
         return $this->finish($site, $lang, $this->env($site)->render((string) ($declared['template'] ?? 'search.twig'), $context));
     }
 
-    /** A rendered page made whole: its videos, its images, and last its Prastora core's first-paint rules. */
+    /** A rendered page made whole: its videos, its images, its Prastora core's first-paint rules, and last the meta of its styles (Csp). */
     private function finish(Site $site, string $lang, string $html): string
     {
         if ($this->videos !== null) {
@@ -125,6 +126,10 @@ final class Renderer
         // last, when the page holds everything it will: its Prastora core's first-paint rules inline (FirstPaint)
         if ($this->firstPaint !== null) {
             $html = $this->firstPaint->rewrite($html);
+        }
+        // after everything that changes the head: the hashes are of the styles as they are sent
+        if ($this->csp !== null) {
+            $html = $this->csp->meta($site, $html);
         }
         return $html;
     }
@@ -175,11 +180,12 @@ final class Renderer
         $template = (string) ($site->declaration['not_found_template'] ?? '404.twig');
         try {
             // a missing page has no versions of its own: its language switch leads to the home of each language
-            return $this->env($site)->render($template, ['site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang,
+            // made whole as every page is: its first paint and the meta of its styles
+            return $this->finish($site, $lang, $this->env($site)->render($template, ['site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang,
                 'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]],
                 'languages' => $this->languageLinks($site, 0, $lang),
                 'seo' => ['title' => $site->name($lang), 'description' => '', 'canonical' => null, 'alternates' => [], 'x_default' => null,
-                    'indexable' => false, 'locale' => $lang, 'og_type' => 'website', 'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null]]);
+                    'indexable' => false, 'locale' => $lang, 'og_type' => 'website', 'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null]]));
         } catch (\Twig\Error\LoaderError) {
             return '<!doctype html><title>404</title><h1>404</h1>';
         }

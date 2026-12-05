@@ -21,7 +21,7 @@ declare(strict_types=1);
 //   site:deploy <site> <dir> [--by=name]  put the files of a site (site.json, templates) from <dir> in place of the running
 //                                 ones, under the lock and log of releases; back by itself if a site stops answering
 //   site:rollback <site> [--by=name]  back to the files the site had before its last deploy
-//   htaccess                      write public/.htaccess from the configuration
+//   htaccess                      write public/.htaccess from the configuration (and the sites' Content-Security-Policy, config csp)
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Ramonak\Config;
@@ -183,7 +183,8 @@ try {
             break;
         case 'htaccess':
             $file = dirname(__DIR__) . '/public/.htaccess';
-            file_put_contents($file, Htaccess::render($config->experimental(), '_cache', (array) $config->get('host_folders', []), $config->securityHeaders()));
+            file_put_contents($file, Htaccess::render($config->experimental(), '_cache', (array) $config->get('host_folders', []), $config->securityHeaders(),
+                $kernel->csp->hosts($kernel->sites)));
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:

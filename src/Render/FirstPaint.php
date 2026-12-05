@@ -14,7 +14,8 @@ namespace Ramonak\Render;
  * The site's own styles take the same way: a <style data-ramonak-subset> of the page keeps only the rules the page can use
  * (indexed here by CssIndex, no build step), and the whole of it is written once under _ramonak/css/ of the document root
  * by its hash and linked for print beside it, so what a script adds later (a video's frame) is styled once full.js lets
- * it in. Without the core's link of a page, or a document root to write to, the style stays whole.
+ * it in. Without the core's link of a page, or a document root to write to, the style stays whole. Both are looked for in
+ * the page's head only: the template's, never what a page's content holds (Csp trusts the styles of the head).
  */
 final class FirstPaint
 {
@@ -25,7 +26,10 @@ final class FirstPaint
 
     public function rewrite(string $html): string
     {
-        if (!preg_match('~<link\b[^>]*\bdata-prastora-inline\b[^>]*>~i', $html, $m, PREG_OFFSET_CAPTURE)) {
+        // only the page's head is read for what to make inline: it is the template's, while what the content of a page
+        // holds is in its body and must not choose styles the page trusts (Csp)
+        $head = stripos($html, '</head>');
+        if ($head === false || !preg_match('~<link\b[^>]*\bdata-prastora-inline\b[^>]*>~i', substr($html, 0, $head), $m, PREG_OFFSET_CAPTURE)) {
             return $html;
         }
         [$tag, $at] = $m[0];
@@ -54,6 +58,16 @@ final class FirstPaint
 
     /** Each <style data-ramonak-subset> of the page: the rules the page can use, the whole linked for print beside it. @param array<string,true> $atoms */
     private function siteStyles(string $html, array $atoms): string
+    {
+        $head = stripos($html, '</head>');
+        if ($head === false) {
+            return $html;
+        }
+        return $this->siteStylesOfHead(substr($html, 0, $head), $atoms) . substr($html, $head);
+    }
+
+    /** @param array<string,true> $atoms */
+    private function siteStylesOfHead(string $html, array $atoms): string
     {
         return (string) preg_replace_callback('~<style\b([^>]*)\bdata-ramonak-subset\b([^>]*)>(.*?)</style>~is', function (array $m) use ($atoms): string {
             $whole = $m[3];
@@ -97,7 +111,8 @@ final class FirstPaint
     /** The layout of the page's Prastora core, the one its template marks data-prastora-inline (Media\Layout); null without one. */
     public function layout(string $html): ?\Ramonak\Media\Layout
     {
-        if (!preg_match('~<link\b[^>]*\bdata-prastora-inline\b[^>]*>~i', $html, $m) || !preg_match('~\bhref\s*=\s*"(/(?!/)[A-Za-z0-9_./-]+\.min\.css)"~i', $m[0], $h)
+        $head = stripos($html, '</head>');
+        if ($head === false || !preg_match('~<link\b[^>]*\bdata-prastora-inline\b[^>]*>~i', substr($html, 0, $head), $m) || !preg_match('~\bhref\s*=\s*"(/(?!/)[A-Za-z0-9_./-]+\.min\.css)"~i', $m[0], $h)
             || str_contains($h[1], '..')) {
             return null;
         }

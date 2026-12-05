@@ -68,6 +68,21 @@ final class FirstPaintTest extends TestCase
         self::assertSame($plain, (new FirstPaint($this->dir))->rewrite($plain), 'without the core inline there is no full.js to let the whole in');
     }
 
+    public function testWhatTheContentOfAPageHoldsChoosesNothing(): void
+    {
+        // the head is the template's; a marker in the body (a page's content) is neither made inline nor written
+        $evil = '<link rel="stylesheet" href="/assets/prastora/abc/core.min.css" data-prastora-inline><style data-ramonak-subset>.evil{color:red}</style>';
+        $page = '<!doctype html><html><head><title>x</title></head><body><p>One</p>' . $evil . '</body></html>';
+        self::assertSame($page, (new FirstPaint($this->dir))->rewrite($page));
+        self::assertNull((new FirstPaint($this->dir))->layout($page));
+        $both = '<!doctype html><html><head><link rel="stylesheet" href="/assets/prastora/abc/core.min.css" data-prastora-inline></head><body><p>One</p>'
+            . '<style data-ramonak-subset>.evil{color:red}</style></body></html>';
+        $html = (new FirstPaint($this->dir))->rewrite($both);
+        self::assertStringContainsString('<style data-prastora-core>', $html);
+        self::assertStringContainsString('<style data-ramonak-subset>.evil{color:red}</style>', $html, 'the body\'s marker stays as it is');
+        self::assertDirectoryDoesNotExist($this->dir . '/_ramonak/css');
+    }
+
     public function testTheIndexOfASiteStylesheetIsPrastoras(): void
     {
         $cases = [

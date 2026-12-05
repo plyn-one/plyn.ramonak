@@ -17,14 +17,33 @@ final class Htaccess
     /**
      * @param array<string,string> $hostFolders host => folder of the document root
      * @param ?array<string,string> $headers the headers of safety (Config::securityHeaders()), else those of a configuration that sets none
+     * @param array<string,array{0:string,1:string}> $policies host => [header, value]: the Content-Security-Policy of the
+     *     site of that host (Csp::header()), given only to its hosts, never to a host of host_folders
      */
-    public static function render(bool $experimental, string $cacheDir = '_cache', array $hostFolders = [], ?array $headers = null): string
+    public static function render(bool $experimental, string $cacheDir = '_cache', array $hostFolders = [], ?array $headers = null, array $policies = []): string
     {
         $headers ??= (new Config(['experimental' => $experimental]))->securityHeaders();
         $safety = '';
         foreach ($headers as $name => $value) {
             $safety .= "  Header always set {$name} \"{$value}\"\n";
         }
+        $hostsOf = '';
+        $n = 0;
+        $named = [];
+        foreach ($policies as $host => [$name, $value]) {
+            if (!preg_match('/^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)*$/', (string) $host) || isset($hostFolders[$host])
+                || !in_array($name, ['Content-Security-Policy', 'Content-Security-Policy-Report-Only'], true) || !preg_match('/^[\x20\x21\x23-\x7E]+$/', $value)) {
+                throw new \InvalidArgumentException("csp: {$host} is not a host of a site with a plain policy");
+            }
+            // one variable for each distinct policy, set by the host the request names (with or without a port)
+            $key = $name . "\n" . $value;
+            if (!isset($named[$key])) {
+                $named[$key] = 'RAMONAK_CSP_' . ++$n;
+                $safety .= "  Header always set {$name} \"{$value}\" env={$named[$key]}\n";
+            }
+            $hostsOf .= '  SetEnvIfNoCase Host ^' . str_replace('.', '\\.', (string) $host) . '(:[0-9]+)?$ ' . $named[$key] . "\n";
+        }
+        $hostsOf = $hostsOf === '' ? '' : "\n# the Content-Security-Policy of each site, by the host a request names\n<IfModule mod_setenvif.c>\n{$hostsOf}</IfModule>\n";
         $hosts = '';
         foreach ($hostFolders as $host => $folder) {
             if (!preg_match('/^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/', (string) $host) || !preg_match('/^[a-z0-9][a-z0-9-]{0,62}$/', (string) $folder) || $folder === $cacheDir) {
@@ -74,7 +93,7 @@ ErrorDocument 404 /index.php
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^ index.php [L]
 </IfModule>
-
+{$hostsOf}
 <IfModule mod_headers.c>
 {$safety}</IfModule>
 

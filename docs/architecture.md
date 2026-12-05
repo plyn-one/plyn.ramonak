@@ -170,6 +170,15 @@ or drops one with null (HSTS with includeSubDomains where every host of the doma
 compresses text and gives versioned assets a year of cache. Open Graph and Twitter cards come with the head, and so
 does the reader's saved colour scheme (Prastora's `prastora.theme`), set before the first paint.
 
+A Content-Security-Policy (Csp; config `csp`: off, report-only or enforce, for all sites or by site key) keeps scripts
+to the site's own files and the engine's one inline script (the colour scheme, by its hash): one header for every
+answer of a site, from PHP and from the web server alike, and never for a host of `host_folders`. Inline styles differ
+by page (the first paint), so in enforce a page carries them in a meta right after its charset, as hashes of the styles
+of its head; the head is the template's, and what a page's content holds is in its body, where no style gains trust.
+A page without the meta keeps the header: scripts closed, inline styles allowed. A site names what else it uses in
+`site.json` `csp` (a map's tiles, a video's frame); scripts never open to `'unsafe-inline'`, `'unsafe-eval'` or `*`. A
+change of the mode or of a site's sources makes its built pages out of date, as a template's change does.
+
 A page waits for no stylesheet and asks first for what it shows first. The link of its Prastora core marked
 `data-prastora-inline` becomes the core's rules the page can use, and a `<style data-ramonak-subset>` of the site's own
 styles becomes its rules the page can use, indexed where the page is built (Render\CssIndex, Prastora's index of

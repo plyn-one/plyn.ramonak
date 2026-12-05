@@ -50,6 +50,8 @@
 "file:src/Content/Publication.php" = "publications, the only public state: publish, rollback by publishing an earlier version, unpublish, history, reviews"
 "file:src/Content/Routes.php" = "paths of a site: one per item and language, old paths kept as one-hop 301s, redirects and 410"
 "file:src/Db.php" = "the only way to the database: prepared statements, transactions, and the dialect of MariaDB and SQLite"
+"file:src/Csp.php" = "the Content-Security-Policy of the sites: one header for a site (its own scripts and the engine's inline one by hash, no plugins, no framing by others), and in enforce a meta of each page with the hashes of the styles of its head; off, report-only or enforce by the configuration, extra sources by site.json csp"
+"file:tests/CspTest.php" = "the policy's header, a site's own sources and what it may not add, the meta of a page's head styles, the web server's policy by host and none for host_folders, and built pages made out of date by a change of mode"
 "file:src/Htaccess.php" = "the .htaccess of the document root: built pages sent by the web server, the rest to index.php, noindex on an experimental installation; the web server's own 404 answered by the site's not-found page (ErrorDocument); the hosts of other applications (host_folders in the configuration) answered from their folders of the document root, where every domain shares one"
 "file:tests/HtaccessTest.php" = "the .htaccess: no other hosts by default, a host of another application answered from its folder before the site and its folder not reached through the site's hosts, a host or folder that could escape refused"
 "file:src/Http/Request.php" = "a request"
