@@ -154,7 +154,7 @@ final class Csp
                 throw new \InvalidArgumentException("site.json csp: {$name} is not a directive a site may add to");
             }
             foreach ($sources as $source) {
-                $ok = is_string($source) && (preg_match('~^(https|wss)://[a-z0-9*.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$~', $source)
+                $ok = is_string($source) && (preg_match('#^(https|wss)://[a-z0-9*.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$#', $source)
                     || in_array($source, ['blob:', 'data:', "'self'"], true) || preg_match("~^'sha(256|384|512)-[A-Za-z0-9+/]+={0,2}'$~", $source));
                 if (!$ok || ($name === 'script-src' && (str_contains($source, '*') || in_array($source, ['blob:', 'data:'], true)))) {
                     throw new \InvalidArgumentException("site.json csp: {$name} " . json_encode($source) . ' is not a source a site may add');
