@@ -33,6 +33,8 @@ use Ramonak\Search\Embedder;
 use Ramonak\Search\Index;
 use Ramonak\Search\Meaning;
 use Ramonak\Search\Mcp;
+use Ramonak\Stats\Collect;
+use Ramonak\Stats\Stats;
 
 /**
  * The kernel: reads the installation's configuration, composes the parts, and answers one request. A published page it
@@ -57,6 +59,8 @@ final class Kernel
     public readonly Videos $videos;
     /** the Content-Security-Policy of the sites (config csp, site.json csp) */
     public readonly Csp $csp;
+    /** the statistics of the sites from the web server's access log (config stats) */
+    public readonly Stats $stats;
     /** @var (\Closure(string):?string)|null a stand-in for fetching a URL (covers of videos), for tests */
     public ?\Closure $fetch = null;
     private ?Renderer $renderer = null;
@@ -87,6 +91,9 @@ final class Kernel
         $this->images = $mediaDir !== '' && $codec !== null ? new Images($this->db, $mediaDir, $codec, $quality) : null;
         $this->operations = new Operations($this->db, $this->content, $this->publication, $this->routes, $this->cache, $this->queue, $config->experimental(), $mediaDir, $codec, $quality);
         $this->search = new Index($this->db, $this->sites, $this->meaning($embedder));
+        $this->stats = new Stats($this->db, (array) $config->get('stats', []),
+            (string) $config->get('forms_salt', hash('sha256', $var . 'stats')));
+        $this->operations->stats = $this->stats;
         $this->videos = new Videos($this->db, $this->queue, fn (string $url): ?string => ($this->fetch ?? self::fetch(...))($url));
         $this->translator = $translator ?? $this->configuredTranslator();
     }
@@ -115,6 +122,35 @@ final class Kernel
         $t = $this->config->get('translator');
         return is_array($t) && !empty($t['url']) && !empty($t['key'])
             ? new MessagesTranslator((string) $t['url'], (string) $t['key'], (string) ($t['model'] ?? 'claude-sonnet-5-5')) : null;
+    }
+
+    /**
+     * The statistics brought up to the access log: new visits, the sums of the days they changed and, once a day, visits
+     * past keep_days removed. One run at a time; null when no log is configured or another run holds the lock.
+     */
+    public function collectStats(): ?array
+    {
+        if (!$this->stats->configured()) {
+            return null;
+        }
+        $var = (string) $this->config->require('var_dir');
+        $lock = fopen($var . '/stats.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
+            return null;
+        }
+        try {
+            $result = (new Collect($this->db, $this->sites, $this->stats))->run();
+            $result['days_summed'] = $this->stats->aggregate();
+            $mark = $var . '/stats-expired';
+            if (!is_file($mark) || filemtime($mark) < time() - 86400) {
+                touch($mark);
+                $result['visits_expired'] = $this->stats->expire();
+            }
+            return $result;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     public function migrate(): array
@@ -256,8 +292,10 @@ final class Kernel
         if ($route === null && $path === '/' && $site->prefixedOnly()) {
             // the root of a site whose languages all have prefixes chooses one for the visitor: their browser's, else the
             // default (x-default); never built as a file, as it differs by visitor
+            // with its query: the tags of a campaign (utm_*) reach the page the statistics count
             $to = $site->home($site->negotiate($request->header('accept-language')));
-            return new Response(302, '', ['Location' => $site->url($to), 'Vary' => 'Accept-Language', 'Cache-Control' => 'private, no-store']);
+            return new Response(302, '', ['Location' => $site->url($to) . ($request->query !== '' ? '?' . $request->query : ''),
+                'Vary' => 'Accept-Language', 'Cache-Control' => 'private, no-store']);
         }
         if ($route === null && ($lang = Index::languageAt($site, $path)) !== null) {
             if ($path !== $request->path) {

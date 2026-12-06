@@ -96,7 +96,8 @@ operations serve agents, a later administration interface and an API; none of th
 
 First slice: `site.status`, `content.list`, `content.read`, `content.save` (a new version), `publication.publish`,
 `publication.rollback`, `review.add`, `route.set`, `redirect.set`, `redirect.import`, `redirect.delete`, `content.delete`, `media.add`, `translation.request`,
-`form.list`, `form.delete`, `form.release`, `form.discard`, `cache.purge`, `job.list`.
+`form.list`, `form.delete`, `form.release`, `form.discard`, `cache.purge`, `job.list`, `stats.summary`, `stats.breakdown`,
+`stats.visits`.
 
 Forms: a site declares its forms in `site.json` under `forms` (fields with type, limit and label per language, the
 addresses to notify, a trap field for robots). A form posts to `/_ramonak/form/<name>` from the site's own pages; the entry
@@ -110,6 +111,15 @@ kept with the reasons (`held`) and not mailed when the request names no Origin, 
 than three seconds after it, or carries links of advertising. Held entries are read with `form.list` `held` and mailed,
 when a person finds them real, with `form.release`; those found to be spam are removed with `form.discard`, which
 touches held entries only.
+
+Statistics: `jobs:run` reads the web server's access log on from where it stopped (config `stats`: `log`, `geoip`,
+`timezone`, `keep_days`, `assets`, `own`) and makes visits of it, with no script and no cookie on the pages
+(`src/Stats`). A page counts when it was sent whole to a browser that says its language or loads the site's own styles,
+and does not name itself a robot; requests of one browser at one address with less than half an hour between them are
+one visit, which keeps a keyed hash of them, never the address. A form sent is a lead of its visit once the site kept it
+and holds no doubt of it: `form.release` makes a held one a lead on the day it was sent. Visits and their requests
+(`stat_visit`, `stat_hit`) are kept `keep_days`; their sums per day by page, source, country, device and the rest
+(`stat_day`) for good. `stats.summary`, `stats.breakdown` and `stats.visits` read them.
 
 Every operation that changes something writes an `event` in the same transaction.
 

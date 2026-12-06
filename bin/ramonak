@@ -6,10 +6,12 @@ declare(strict_types=1);
 //   migrate                       apply new migrations
 //   site:sync <site>              write a site's row, domains and languages from its site.json
 //   jobs:run [limit]              removes built pages of changed templates, runs due background jobs (cron, every minute),
+//                                 takes the new lines of the access log into the statistics (config stats),
 //                                 once a month deletes form entries older than their form's keep_days and,
 //                                 once an hour, keeps the cache of smaller image copies within media_cache_files and media_cache_mb
 //   op <site> <operation> [json|-] run one operation as the installation's administrator (actor cli); - reads the json from stdin
 //   media:add <site> <file>...    each file into the media library (an image as AVIF), with alt from --alt='{"ru": "..."}'
+//   stats:collect                 takes the new lines of the access log into the statistics, as jobs:run does
 //   search:sync [limit]           bring the search of the sites that declare it up to their publications (jobs:run does too)
 //   search:embed [limit]          give the documents of the search their meaning by the model of search_embeddings (jobs:run does too)
 //   cache:purge [site]            remove a site's built pages, or every site's
@@ -54,6 +56,10 @@ try {
             $result = ['templates_purged' => $templates] + $kernel->queue->run($kernel->jobHandlers(), (int) ($args[1] ?? 20));
             // the search follows what was published, moved or removed since the last run
             $result['search'] = $kernel->search->sync();
+            // the statistics follow the access log
+            if (($stats = $kernel->collectStats()) !== null) {
+                $result['stats'] = $stats;
+            }
             // then the meaning of what changed, a portion each run
             if ($kernel->search->meaning !== null) {
                 $result['meaning'] = $kernel->search->meaning->embed(40);
@@ -90,6 +96,10 @@ try {
                     ['data_base64' => base64_encode((string) $data)] + ($alt ? ['alt' => $alt] : []));
             }
             $out($added);
+            break;
+        case 'stats:collect':
+            // what jobs:run does for the statistics, alone
+            $out($kernel->collectStats() ?? ['collected' => false, 'why' => 'no stats log in the configuration, or a run in progress']);
             break;
         case 'search:sync':
             // all at once, or one portion of [limit] documents

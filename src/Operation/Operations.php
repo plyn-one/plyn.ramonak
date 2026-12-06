@@ -49,7 +49,13 @@ final class Operations
         'content.import' => ['davierany', 'contentImport', true],
         'media.add' => ['davierany', 'mediaAdd', true],
         'seo.audit' => ['supracoŭnik', 'seoAudit', false],
+        'stats.summary' => ['supracoŭnik', 'statsSummary', false],
+        'stats.breakdown' => ['supracoŭnik', 'statsBreakdown', false],
+        'stats.visits' => ['supracoŭnik', 'statsVisits', false],
     ];
+
+    /** the statistics, which forms released, discarded or deleted change */
+    public ?\Ramonak\Stats\Stats $stats = null;
 
     public function __construct(
         private Db $db,
@@ -571,6 +577,7 @@ final class Operations
         foreach ($ids as $id) {
             if ($this->db->exec('UPDATE form_entry SET held = NULL WHERE site_id = ? AND id = ? AND held IS NOT NULL', [$site->id, $id]) > 0) {
                 $this->queue->push('form.notify', ['entry' => $id]);
+                $this->stats?->released($site, $id);
                 $released[] = $id;
             }
         }
@@ -593,6 +600,7 @@ final class Operations
                 $discarded[] = $id;
             }
         }
+        $this->stats?->discarded($site, $discarded);
         return ['discarded' => $discarded];
     }
 
@@ -604,7 +612,31 @@ final class Operations
             throw new OperationError('input_invalid', 'form.delete needs entries: a list of entry ids');
         }
         $marks = implode(', ', array_fill(0, count($ids), '?'));
+        $this->stats?->detached($site, $ids);
         return ['deleted' => $this->db->exec("DELETE FROM form_entry WHERE site_id = ? AND id IN ({$marks})", [$site->id, ...$ids]), 'entries' => $ids];
+    }
+
+    /** The visits, pages and leads of a period (from, to: YYYY-MM-DD; the last 30 days by default), day by day. */
+    private function statsSummary(Site $site, Actor $actor, array $input): array
+    {
+        return $this->stats()->summary($site, $input);
+    }
+
+    /** A period by one dimension: source, source_name, referrer, campaign, country, device, os, browser, lang, entry, exit, page, search, lead. */
+    private function statsBreakdown(Site $site, Actor $actor, array $input): array
+    {
+        return $this->stats()->breakdown($site, $input);
+    }
+
+    /** The journal of visits with their requests, the latest first (limit, before: for the next page). */
+    private function statsVisits(Site $site, Actor $actor, array $input): array
+    {
+        return $this->stats()->visits($site, $input);
+    }
+
+    private function stats(): \Ramonak\Stats\Stats
+    {
+        return $this->stats ?? throw new OperationError('stats_absent', 'This installation keeps no statistics', 404);
     }
 
     /**
