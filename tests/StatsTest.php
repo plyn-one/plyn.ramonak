@@ -1,0 +1,224 @@
+<?php
+declare(strict_types=1);
+
+namespace Ramonak\Tests;
+
+use PHPUnit\Framework\TestCase;
+use Ramonak\Config;
+use Ramonak\Forms\Forms;
+use Ramonak\Forms\Mailer;
+use Ramonak\Http\Request;
+use Ramonak\Kernel;
+use Ramonak\Operation\Actor;
+use Ramonak\OperationError;
+use Ramonak\Site;
+use Ramonak\Stats\Classify;
+use Ramonak\Stats\GeoIp;
+
+/** The statistics of the example site from an access log of Caddy: what counts, visits, sources, forms, rotation, reports. */
+final class StatsTest extends TestCase
+{
+    private const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    private const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+    private const YANDEX = 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 YaBrowser/24.12.0.0 Mobile Safari/537.36';
+    private const BOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+
+    private string $dir;
+    private string $log;
+    private Kernel $k;
+    private Site $site;
+    private Actor $reader;
+    private int $t0;
+
+    protected function setUp(): void
+    {
+        $this->dir = sys_get_temp_dir() . '/ramonak-stats-' . bin2hex(random_bytes(4));
+        mkdir($this->dir . '/var', 0777, true);
+        mkdir($this->dir . '/logs', 0777, true);
+        $this->log = $this->dir . '/logs/access.log';
+        touch($this->log);
+        $this->k = new Kernel(new Config(['database' => ['dsn' => 'sqlite:' . $this->dir . '/db.sqlite'], 'var_dir' => $this->dir . '/var',
+            'sites_dir' => dirname(__DIR__) . '/examples/sites', 'cache_dir' => $this->dir . '/public/_cache', 'experimental' => false, 'forms_salt' => 'test-salt',
+            'stats' => ['log' => $this->log, 'timezone' => 'Europe/Warsaw', 'own' => ['10.0.0.0'], 'geoip' => (string) getenv('RAMONAK_TEST_MMDB')]]));
+        $this->k->migrate();
+        $this->site = $this->k->sites->sync('example');
+        $this->k->mailer = new class extends Mailer {
+            public function send(array $to, string $subject, string $body, ?string $replyTo = null): void {}
+        };
+        $this->reader = new Actor('m-1', 'supracoŭnik', 'claude');
+        // yesterday at ten: every request of a test on one day, whatever the hour it runs
+        $this->t0 = (new \DateTimeImmutable('yesterday 10:00', new \DateTimeZone('Europe/Warsaw')))->getTimestamp();
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->dir));
+    }
+
+    private function line(int $at, string $uri, string $ip, string $agent, array $headers = [], int $status = 200, string $method = 'GET', string $host = 'example.test'): string
+    {
+        $h = ['User-Agent' => [$agent]];
+        foreach ($headers as $k => $v) {
+            $h[$k] = [$v];
+        }
+        return json_encode(['level' => 'info', 'ts' => (new \DateTimeImmutable('@' . $at))->setTimezone(new \DateTimeZone('Europe/Warsaw'))->format('Y-m-d\TH:i:s.vO'),
+            'request' => ['client_ip' => $ip, 'proto' => 'HTTP/2.0', 'method' => $method, 'host' => $host, 'uri' => $uri, 'headers' => $h],
+            'size' => 100, 'status' => $status], JSON_UNESCAPED_SLASHES) . "\n";
+    }
+
+    private function write(string ...$lines): void
+    {
+        file_put_contents($this->log, implode('', $lines), FILE_APPEND);
+    }
+
+    /** A form sent through the engine at $at, as a person (with a ticket) or held (without one); its entry's id. */
+    private function send(int $at, bool $person): int
+    {
+        $data = ['_back' => '/en/contacts', 'name' => 'Anna', 'contact' => 'anna@example.org', 'message' => 'Hello', 'consent' => 'on', 'website' => '',
+            '_ticket' => $person ? Forms::ticket('test-salt', 'example', 'contact', $this->k->db->now() - 20) : ''];
+        $this->k->handle(new Request('POST', 'example.test', '/_ramonak/form/contact', '', ['origin' => 'https://example.test'], http_build_query($data), true, '198.51.0.0'));
+        $id = (int) $this->k->db->value('SELECT MAX(id) FROM form_entry');
+        $this->k->db->exec('UPDATE form_entry SET created_at = ? WHERE id = ?', [$at, $id]);
+        return $id;
+    }
+
+    private function op(string $name, array $input = []): array
+    {
+        return $this->k->operations->run($this->site, $this->reader, $name, $input);
+    }
+
+    public function testVisitsAreMadeOfThePagesPeopleSee(): void
+    {
+        $t = $this->t0;
+        $lang = ['Accept-Language' => 'en-US,en;q=0.9'];
+        $lead = $this->send($t + 100, true);
+        $held = $this->send($t + 110, false);
+        $this->write(
+            // a person from Yandex reads two pages and sends the form
+            $this->line($t, '/en/contacts', '198.51.0.0', self::CHROME, $lang + ['Referer' => 'https://yandex.ru/']),
+            $this->line($t + 1, '/assets/site.css', '198.51.0.0', self::CHROME, $lang),
+            $this->line($t + 2, '/_ramonak/form/contact?ticket', '198.51.0.0', self::CHROME, $lang),
+            $this->line($t + 2, '/manifest.webmanifest', '198.51.0.0', self::CHROME, $lang),
+            $this->line($t + 40, '/en', '198.51.0.0', self::CHROME, $lang, 304),
+            $this->line($t + 100, '/_ramonak/form/contact', '198.51.0.0', self::CHROME, $lang, 303, 'POST'),
+            $this->line($t + 110, '/_ramonak/form/contact', '198.51.0.0', self::CHROME, $lang, 303, 'POST'),
+            // a robot that names itself, one that says no language and loads nothing, the hosting itself, an alias, a page not found
+            $this->line($t + 5, '/en', '66.249.0.0', self::BOT, $lang),
+            $this->line($t + 6, '/en', '203.0.0.0', self::CHROME),
+            $this->line($t + 7, '/en', '10.0.0.0', self::CHROME, $lang),
+            $this->line($t + 8, '/en', '198.51.0.0', self::CHROME, $lang, 301, 'GET', 'www.example.test'),
+            $this->line($t + 9, '/nowhere', '198.51.0.0', self::CHROME, $lang, 404),
+            // a phone without Accept-Language that loads the site's styles within a minute: a person
+            $this->line($t + 300, '/be?utm_source=newsletter&utm_campaign=winter&utm_medium=email', '192.0.0.0', self::IPHONE),
+            $this->line($t + 320, '/assets/site.css', '192.0.0.0', self::IPHONE),
+            // the first person comes back after more than half an hour: a visit of its own, from a search of the site
+            $this->line($t + 2000, '/en/search?q=write+to+anna@example.org', '198.51.0.0', self::CHROME, $lang + ['Referer' => 'https://example.test/en']),
+            // too young to be taken yet
+            $this->line($this->k->db->now() - 10, '/en', '192.0.0.0', self::YANDEX, $lang),
+        );
+        $run = $this->k->collectStats();
+        $this->assertSame(3, $run['visits']);
+        $this->assertSame(6, $run['requests'], '2 pages, a lead, a held form, a campaign page, a search');
+
+        $journal = $this->op('stats.visits', ['from' => '2000-01-01'])['visits'];
+        $this->assertCount(3, $journal);
+        [$back, $campaign, $first] = $journal;
+        $this->assertSame(['search', 'Yandex', 'yandex.ru', 2, 1], [$first['source'], $first['source_name'], $first['referrer'], $first['pages'], $first['leads']]);
+        $this->assertSame(['desktop', 'Windows', 'Chrome', 'en'], [$first['device'], $first['os'], $first['browser'], $first['lang']]);
+        $this->assertSame(['page', 'page', 'lead'], array_column($first['requests'], 'kind'), 'the held form is not shown');
+        $this->assertSame(['campaign', 'newsletter', 'winter / email', 'smartphone', 'iOS', 'Safari', 'be'],
+            [$campaign['source'], $campaign['source_name'], $campaign['campaign'], $campaign['device'], $campaign['os'], $campaign['browser'], $campaign['lang']]);
+        $this->assertSame(['direct', 'search', 'write to [email]'], [$back['source'], $back['requests'][0]['kind'], $back['requests'][0]['detail']]);
+
+        $day = $this->k->stats->day($t);
+        $summary = $this->op('stats.summary', ['from' => $day, 'to' => $this->k->stats->day($t + 2000)]);
+        $this->assertSame(['visits' => 3, 'pages' => 4, 'leads' => 1], array_intersect_key($summary['total'], ['visits' => 0, 'pages' => 0, 'leads' => 0]));
+        $this->assertEqualsWithDelta(2 / 3, $summary['total']['bounce_rate'], 0.001);
+
+        // a held form released: a lead of its visit, on its day
+        $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.release', ['entries' => [$held]]);
+        $this->assertSame(2, $this->op('stats.summary', ['from' => $day, 'to' => $day])['total']['leads']);
+        $leads = $this->op('stats.breakdown', ['dimension' => 'lead', 'from' => $day, 'to' => $day])['rows'];
+        $this->assertSame([['/en/contacts', 2]], array_map(fn ($r) => [$r['value'], $r['leads']], $leads));
+        // an entry deleted for good: its lead stays counted
+        $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.delete', ['entries' => [$lead]]);
+        $this->assertSame(2, $this->op('stats.summary', ['from' => $day, 'to' => $day])['total']['leads']);
+
+        $pages = $this->op('stats.breakdown', ['dimension' => 'page', 'from' => $day, 'to' => $day])['rows'];
+        $this->assertEqualsCanonicalizing(['/be', '/en', '/en/contacts'], array_column($pages, 'value'));
+        $sources = array_column($this->op('stats.breakdown', ['dimension' => 'source_name', 'from' => $day, 'to' => $day])['rows'], 'visits', 'value');
+        $this->assertSame(['campaign|newsletter' => 1, 'search|Yandex' => 1], array_intersect_key($sources, ['campaign|newsletter' => 0, 'search|Yandex' => 0]));
+
+        // the young line is taken by a later run, once old enough; nothing is taken twice
+        $this->assertSame(0, $this->k->collectStats()['requests']);
+    }
+
+    public function testARotatedLogIsFinishedBeforeTheNewOne(): void
+    {
+        $t = $this->t0;
+        $lang = ['Accept-Language' => 'ru'];
+        $this->write($this->line($t, '/', '198.51.0.0', self::CHROME, $lang));
+        $this->assertSame(1, $this->k->collectStats()['requests']);
+        // more is written to the old file, which is then renamed, and a new one begun
+        $this->write($this->line($t + 10, '/be', '198.51.0.0', self::CHROME, $lang));
+        rename($this->log, $this->dir . '/logs/access-2026-12-06T00-00-00.000-time.log');
+        file_put_contents($this->log, $this->line($t + 20, '/en', '198.51.0.0', self::CHROME, $lang));
+        $run = $this->k->collectStats();
+        $this->assertSame([2, 0], [$run['requests'], $run['visits']], 'the rest of the old file and the new one, in the same visit');
+        $this->assertSame(3, $this->op('stats.visits')['visits'][0]['pages']);
+    }
+
+    public function testTheFirstRunTakesTheRotatedLogsTheHostingStillKeeps(): void
+    {
+        $lang = ['Accept-Language' => 'ru'];
+        file_put_contents($this->dir . '/logs/access-old.log', $this->line($this->t0 - 86400, '/', '198.51.0.0', self::CHROME, $lang));
+        touch($this->dir . '/logs/access-old.log', time() - 86400);
+        $this->write($this->line($this->t0, '/', '198.51.0.0', self::CHROME, $lang));
+        $this->assertSame(['requests' => 2, 'visits' => 2], array_intersect_key($this->k->collectStats(), ['requests' => 0, 'visits' => 0]));
+    }
+
+    public function testReportsCheckTheirInput(): void
+    {
+        foreach ([['stats.breakdown', ['dimension' => 'password']], ['stats.summary', ['from' => '2026-13-01']], ['stats.summary', ['from' => '2026-12-06', 'to' => '2026-12-01']]] as [$op, $input]) {
+            try {
+                $this->op($op, $input);
+                $this->fail($op . ' took ' . json_encode($input));
+            } catch (OperationError $e) {
+                $this->assertSame('input_invalid', $e->error);
+            }
+        }
+        $this->assertSame(30, count($this->op('stats.summary')['days']), 'the last 30 days by default, empty ones too');
+    }
+
+    public function testWhoAVisitorIsIsReadFromTheHeadersAlone(): void
+    {
+        $this->assertTrue(Classify::robot(self::BOT));
+        $this->assertTrue(Classify::robot('curl/8.5.0'));
+        $this->assertTrue(Classify::robot(''));
+        $this->assertFalse(Classify::robot(self::YANDEX));
+        $this->assertSame(['device' => 'smartphone', 'os' => 'Android', 'browser' => 'Yandex Browser'], Classify::agent(self::YANDEX));
+        $this->assertSame(['device' => 'tablet', 'os' => 'iOS', 'browser' => 'Safari'],
+            Classify::agent('Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'));
+        $own = ['example.test', 'www.example.test'];
+        $this->assertSame('Google', Classify::source('', 'android-app://com.google.android.googlequicksearchbox/', $own)['source_name']);
+        $this->assertSame(['ai', 'ChatGPT'], array_values(array_slice(Classify::source('', 'https://chatgpt.com/', $own), 0, 2)));
+        $this->assertSame(['website', 'news.example.org', 'news.example.org/a'], array_values(array_slice(Classify::source('', 'https://news.example.org/a?secret=1', $own), 0, 3)));
+        $this->assertSame('direct', Classify::source('', 'https://www.example.test/en', $own)['source']);
+        $this->assertSame(['campaign', 'Yandex Direct'], array_values(array_slice(Classify::source('yclid=123', 'https://yandex.ru/', $own), 0, 2)));
+        $this->assertSame('call [number] or 12-34', Classify::mask('call 48 123 456 789 or 12-34'));
+    }
+
+    public function testACountryIsFoundInAMaxMindDatabase(): void
+    {
+        $file = (string) getenv('RAMONAK_TEST_MMDB');
+        if ($file === '' || !is_file($file)) {
+            $this->markTestSkipped('RAMONAK_TEST_MMDB names no database of countries');
+        }
+        $geo = GeoIp::open($file);
+        $this->assertNotNull($geo);
+        $this->assertSame('DE', $geo->country('85.214.0.0'));
+        $this->assertSame('US', $geo->country('8.8.0.0'));
+        $this->assertSame('', $geo->country('10.0.0.0'));
+        $this->assertSame('', $geo->country('not an address'));
+    }
+}

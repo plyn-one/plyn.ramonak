@@ -1,0 +1,258 @@
+<?php
+declare(strict_types=1);
+
+namespace Ramonak\Stats;
+
+use Ramonak\Db;
+use Ramonak\Search\Index;
+use Ramonak\Site;
+use Ramonak\Sites;
+
+/**
+ * Visits from the web server's access log (JSON lines of Caddy: ts, status, request{client_ip, method, host, uri,
+ * headers}), read on from where the last run stopped, a log rotated meanwhile finished first. A request counts when it
+ * is a page of a site, sent whole (200, or 304 to a browser that has it), to a browser that says its language
+ * (Accept-Language, which browsers send and most robots do not) or loads the site's own styles and scripts within a minute,
+ * and does not name itself a robot. A form sent (POST, answered 303) counts when the site kept what it sent: as a lead,
+ * or held while the engine doubts it. Requests of one browser at one address with less than half an hour between them
+ * are one visit.
+ */
+final class Collect
+{
+    /** seconds a line waits before it is taken, so the styles its page loads are read with it */
+    public const LAG = 120;
+    /** bytes one run reads at most; the next goes on */
+    public const MAX_BYTES = 50 * 1024 * 1024;
+    private const NOT_PAGES = '~\.(css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|xml|txt|json|webmanifest|pdf|zip|mp4|webm|mp3)$~i';
+
+    private ?GeoIp $geo;
+    /** @var array<string,?Site> */
+    private array $hosts = [];
+    private int $now;
+
+    public function __construct(private Db $db, private Sites $sites, private Stats $stats)
+    {
+        $this->geo = GeoIp::open((string) ($stats->config['geoip'] ?? ''));
+    }
+
+    /** @return array{lines:int,visits:int,requests:int,days:int} what this run took */
+    public function run(int $maxBytes = self::MAX_BYTES): array
+    {
+        $this->now = $this->db->now();
+        $log = (string) $this->stats->config['log'];
+        $taken = ['lines' => 0, 'visits' => 0, 'requests' => 0, 'days' => 0];
+        $stat = @stat($log);
+        if ($stat === false) {
+            return $taken;
+        }
+        $state = $this->db->one('SELECT inode, position FROM stat_reader WHERE log = ?', [$log]);
+        $files = [];
+        if ($state === null) {
+            // the first run takes what the hosting still keeps: the rotated logs, oldest first, then the current one
+            $rotated = glob(dirname($log) . '/' . pathinfo($log, PATHINFO_FILENAME) . '-*') ?: [];
+            usort($rotated, fn ($a, $b) => filemtime($a) <=> filemtime($b));
+            foreach ($rotated as $f) {
+                $files[] = [$f, 0, false];
+            }
+            $files[] = [$log, 0, true];
+        } elseif ((int) $state['inode'] !== (int) $stat['ino']) {
+            // rotated since: the rest of the file read last, found by its inode, then the new one from its start
+            foreach (glob(dirname($log) . '/' . pathinfo($log, PATHINFO_FILENAME) . '-*') ?: [] as $f) {
+                if ((int) @fileinode($f) === (int) $state['inode']) {
+                    $files[] = [$f, (int) $state['position'], false];
+                }
+            }
+            $files[] = [$log, 0, true];
+        } else {
+            $files[] = [$log, (int) $state['position'] <= $stat['size'] ? (int) $state['position'] : 0, true];
+        }
+        foreach ($files as [$file, $from, $current]) {
+            // where the reading stopped is kept with the visits it made, so a run that fails takes nothing twice
+            $counts = $this->read($file, $from, $current, $maxBytes, function (int $position) use ($log, $stat): void {
+                $this->db->exec('DELETE FROM stat_reader WHERE log = ?', [$log]);
+                $this->db->exec('INSERT INTO stat_reader (log, inode, position, updated_at) VALUES (?, ?, ?, ?)', [$log, (int) $stat['ino'], $position, $this->now]);
+            });
+            foreach ($counts as $k => $n) {
+                $taken[$k] += $n;
+            }
+        }
+        return $taken;
+    }
+
+    /**
+     * @param callable(int):void $keep keeps the position after the last line taken of the current log
+     * @return array<string,int> what was taken
+     */
+    private function read(string $file, int $from, bool $current, int $maxBytes, callable $keep): array
+    {
+        $h = @fopen($file, 'rb');
+        if ($h === false) {
+            return [];
+        }
+        fseek($h, $from);
+        $data = (string) fread($h, $maxBytes);
+        fclose($h);
+        $limit = $this->now - self::LAG;
+        $lines = [];
+        $loaded = [];
+        $assets = (array) ($this->stats->config['assets'] ?? ['/assets/']);
+        $pos = 0;
+        $end = 0;
+        // every whole line is read, the young ones too, for the styles that pages taken now loaded; only the old are taken
+        $young = false;
+        while (($nl = strpos($data, "\n", $pos)) !== false) {
+            $raw = substr($data, $pos, $nl - $pos);
+            $pos = $nl + 1;
+            $d = json_decode($raw, true);
+            $r = is_array($d) ? ($d['request'] ?? null) : null;
+            $at = is_array($r) ? strtotime((string) ($d['ts'] ?? '')) : false;
+            if ($at === false || !is_array($r)) {
+                if (!$young) {
+                    $end = $pos;
+                }
+                continue;
+            }
+            $uri = (string) ($r['uri'] ?? '');
+            foreach ($assets as $prefix) {
+                if (str_starts_with($uri, (string) $prefix)) {
+                    $loaded[self::key($r)][] = $at;
+                }
+            }
+            if ($young || $at > $limit) {
+                $young = true;
+                continue;
+            }
+            $lines[] = [$d, $r, $at];
+            $end = $pos;
+        }
+        $counts = ['lines' => 0, 'visits' => 0, 'requests' => 0, 'days' => 0];
+        $days = [];
+        $this->db->tx(function () use ($lines, $loaded, &$counts, &$days, $current, $keep, $from, $end): void {
+            if ($current) {
+                $keep($from + $end);
+            }
+            foreach ($lines as [$d, $r, $at]) {
+                $counts['lines']++;
+                $done = $this->take($d, $r, (int) $at, $loaded);
+                if ($done !== null) {
+                    $counts['requests']++;
+                    $counts['visits'] += $done[1] ? 1 : 0;
+                    $days[$done[0]] = true;
+                }
+            }
+        });
+        $counts['days'] = count($days);
+        return $counts;
+    }
+
+    private static function key(array $r): string
+    {
+        return ($r['client_ip'] ?? '') . "\n" . (self::header($r, 'User-Agent') ?? '');
+    }
+
+    private static function header(array $r, string $name): ?string
+    {
+        foreach ((array) ($r['headers'] ?? []) as $k => $v) {
+            if (strcasecmp((string) $k, $name) === 0) {
+                return is_array($v) ? (string) ($v[0] ?? '') : (string) $v;
+            }
+        }
+        return null;
+    }
+
+    /** @return array{0:string,1:bool}|null the day of the visit the request went to and whether it began it, or null when it does not count */
+    private function take(array $d, array $r, int $at, array $loaded): ?array
+    {
+        $host = strtolower((string) ($r['host'] ?? ''));
+        $site = $this->hosts[$host] ??= $this->sites->byHost($host);
+        if ($site === null || ($site->domains[$host] ?? '') === 'alias' || in_array((string) ($r['client_ip'] ?? ''), (array) ($this->stats->config['own'] ?? []), true)) {
+            return null;
+        }
+        $agent = self::header($r, 'User-Agent') ?? '';
+        if (Classify::robot($agent)) {
+            return null;
+        }
+        $uri = (string) ($r['uri'] ?? '');
+        $path = rawurldecode((string) (parse_url($uri, PHP_URL_PATH) ?? ''));
+        $query = (string) (parse_url($uri, PHP_URL_QUERY) ?? '');
+        $method = (string) ($r['method'] ?? '');
+        $status = (int) ($d['status'] ?? 0);
+        if (preg_match('~^/_ramonak/form/([a-z0-9_-]{1,64})$~', $path, $m)) {
+            if ($method !== 'POST' || $status !== 303) {
+                return null;   // the ticket of a form, asked as its page opens; a form refused
+            }
+            return $this->form($site, $m[1], $r, $at, $agent);
+        }
+        if (!in_array($method, ['GET', 'HEAD'], true) || ($status !== 200 && $status !== 304) || $path === '' || str_starts_with($path, '/_ramonak/')
+            || str_starts_with($path, '/media/') || preg_match(self::NOT_PAGES, $path)) {
+            return null;
+        }
+        foreach ((array) ($this->stats->config['assets'] ?? ['/assets/']) as $prefix) {
+            if (str_starts_with($path, (string) $prefix)) {
+                return null;
+            }
+        }
+        $human = self::header($r, 'Accept-Language') !== null && trim((string) self::header($r, 'Accept-Language')) !== '';
+        foreach ($human ? [] : $loaded[self::key($r)] ?? [] as $t) {
+            if ($t >= $at && $t - $at <= 60) {
+                $human = true;
+                break;
+            }
+        }
+        if (!$human) {
+            return null;
+        }
+        $lang = $site->language($path);
+        $kind = 'page';
+        $detail = '';
+        if (Index::declared($site) !== null && Index::languageAt($site, $path) !== null) {
+            parse_str($query, $q);
+            $kind = 'search';
+            $detail = Classify::mask(is_string($q['q'] ?? null) ? $q['q'] : '');
+        }
+        return $this->hit($site, $r, $at, $agent, $kind, $path, $detail, null, $query, $lang);
+    }
+
+    /** A form the site answered with 303: a lead when it kept what was sent, held while it doubts it, nothing when it kept nothing. */
+    private function form(Site $site, string $name, array $r, int $at, string $agent): ?array
+    {
+        $entry = $this->db->one('SELECT e.id, e.page, e.lang, e.held FROM form_entry e WHERE e.site_id = ? AND e.form = ? AND e.created_at BETWEEN ? AND ?
+            AND NOT EXISTS (SELECT 1 FROM stat_hit h WHERE h.entry_id = e.id) ORDER BY ABS(e.created_at - ?) LIMIT 1', [$site->id, $name, $at - 5, $at + 5, $at]);
+        if ($entry === null) {
+            return null;   // the trap, a limit or a refusal: nothing was kept
+        }
+        return $this->hit($site, $r, $at, $agent, $entry['held'] === null ? 'lead' : 'held', (string) $entry['page'], $name, (int) $entry['id'], '', (string) $entry['lang']);
+    }
+
+    /** @return array{0:string,1:bool} */
+    private function hit(Site $site, array $r, int $at, string $agent, string $kind, string $path, string $detail, ?int $entry, string $query, string $lang): array
+    {
+        $ip = (string) ($r['client_ip'] ?? '');
+        $client = hash_hmac('sha256', $site->id . "\n" . $ip . "\n" . $agent, $this->stats->salt);
+        $visit = $this->db->one('SELECT id, day FROM stat_visit WHERE site_id = ? AND client = ? AND ended_at >= ? AND started_at <= ? ORDER BY ended_at DESC LIMIT 1',
+            [$site->id, $client, $at - Stats::SESSION, $at + 5]);
+        $page = $kind === 'page' || $kind === 'search';
+        $began = $visit === null;
+        if ($visit === null) {
+            $day = $this->stats->day($at);
+            $source = Classify::source($query, self::header($r, 'Referer') ?? '', array_keys($site->domains));
+            $agentOf = Classify::agent($agent);
+            $id = $this->db->insert('INSERT INTO stat_visit (site_id, client, started_at, ended_at, day, lang, pages, leads, entry_page, last_page, source, source_name, referrer, campaign, country, device, os, browser)
+                VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$site->id, $client, $at, $at, $day, $lang, $page ? $path : '', $page ? $path : '', $source['source'], mb_substr($source['source_name'], 0, 100),
+                    mb_substr($source['referrer'], 0, 191), mb_substr($source['campaign'], 0, 191), $this->geo?->country($ip) ?? '', $agentOf['device'], $agentOf['os'], $agentOf['browser']]);
+            $visit = ['id' => $id, 'day' => $day];
+        }
+        $this->db->insert('INSERT INTO stat_hit (visit_id, at, kind, path, detail, entry_id) VALUES (?, ?, ?, ?, ?, ?)',
+            [$visit['id'], $at, $kind, mb_substr($path, 0, 191), mb_substr($detail, 0, 191), $entry]);
+        if ($page) {
+            $this->db->exec("UPDATE stat_visit SET pages = pages + 1, ended_at = ?, last_page = ?, entry_page = CASE WHEN entry_page = '' THEN ? ELSE entry_page END,
+                lang = CASE WHEN lang = '' THEN ? ELSE lang END WHERE id = ?", [$at, mb_substr($path, 0, 191), mb_substr($path, 0, 191), $lang, $visit['id']]);
+        } else {
+            $this->db->exec('UPDATE stat_visit SET leads = leads + ?, ended_at = CASE WHEN ended_at < ? THEN ? ELSE ended_at END WHERE id = ?',
+                [$kind === 'lead' ? 1 : 0, $at, $at, $visit['id']]);
+        }
+        $this->stats->touch($site->id, (string) $visit['day']);
+        return [(string) $visit['day'], $began];
+    }
+}
