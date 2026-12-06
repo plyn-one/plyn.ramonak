@@ -41,10 +41,22 @@ final class CspTest extends TestCase
         $hash = "'sha256-" . base64_encode(hash('sha256', $theme[1], true)) . "'";
         $this->assertSame("default-src 'self'; script-src 'self' {$hash} 'unsafe-inline'; style-src 'self' 'unsafe-inline'; style-src-attr 'none'; "
             . "img-src 'self' data:; frame-src 'none'; worker-src 'none'; form-action 'self'; object-src 'none'; base-uri 'self'; "
-            . "frame-ancestors 'self'", $policy);
+            . "frame-ancestors 'self'; require-trusted-types-for 'script'; trusted-types 'none'", $policy);
         $this->assertSame('Content-Security-Policy-Report-Only', (new Csp('report-only', self::TEMPLATES))->header($site)[0]);
         $this->assertSame('enforce', (new Csp(['a' => 'enforce', '*' => 'off'], self::TEMPLATES))->mode($site));
         $this->assertSame('off', (new Csp(['a' => 'enforce', '*' => 'off'], self::TEMPLATES))->mode(self::site(key: 'b')));
+    }
+
+    public function testTrustedTypesAreOnUnlessTheInstallationSaysOff(): void
+    {
+        $tt = "require-trusted-types-for 'script'; trusted-types 'none'";
+        $this->assertStringEndsWith($tt, (new Csp('enforce', self::TEMPLATES))->policy(self::site()));
+        $this->assertStringNotContainsString('trusted-types', (new Csp('enforce', self::TEMPLATES, false))->policy(self::site()));
+        $this->assertStringNotContainsString('trusted-types', (new Csp('enforce', self::TEMPLATES, ['a' => false]))->policy(self::site()));
+        $this->assertStringEndsWith($tt, (new Csp('enforce', self::TEMPLATES, ['a' => false]))->policy(self::site(key: 'b')), "'*' is on when not said");
+        $this->assertStringEndsWith("trusted-types widget 'allow-duplicates'", (new Csp('enforce', self::TEMPLATES))->policy(self::site(['trusted-types' => ['widget', "'allow-duplicates'"]])));
+        $this->expectException(\InvalidArgumentException::class);
+        (new Csp('enforce', self::TEMPLATES))->policy(self::site(['trusted-types' => ['a b; script-src *']]));
     }
 
     public function testASiteAddsWhatItUses(): void

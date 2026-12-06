@@ -18,6 +18,12 @@ namespace Ramonak;
  * a site declares what else it uses in site.json csp, by directive, e.g. a map's tiles: {"connect-src":
  * ["https://tiles.example.org"], "worker-src": ["blob:"]}. Nothing opens scripts to the whole of another origin's code
  * by default, and 'unsafe-inline', 'unsafe-eval' or * are refused for scripts.
+ *
+ * Trusted Types are on by default (config trusted_types: true or false, or by site key with '*'): no script of a page
+ * may hand a string to a sink that turns it into markup or code (innerHTML, document.write, eval, a script's src), and
+ * no policy may be made to allow it (trusted-types 'none'), so a DOM-based XSS in a script of the site, or of a widget
+ * it takes in later, is stopped by the browser. A site whose scripts need a policy names it in site.json csp
+ * "trusted-types": ["its-name"].
  */
 final class Csp
 {
@@ -34,7 +40,8 @@ final class Csp
     private static ?array $engineScripts = null;
 
     /** @param string|array<string,string>|null $mode the configuration's csp */
-    public function __construct(private string|array|null $mode, private string $frameworkDir)
+    /** @param bool|array<string,bool> $trustedTypes the configuration's trusted_types */
+    public function __construct(private string|array|null $mode, private string $frameworkDir, private bool|array $trustedTypes = true)
     {
         foreach ((array) ($mode ?? 'off') as $site => $m) {
             if (!in_array($m, self::MODES, true)) {
@@ -47,6 +54,12 @@ final class Csp
     {
         $mode = $this->mode ?? 'off';
         return is_string($mode) ? $mode : (string) ($mode[$site->key] ?? $mode['*'] ?? 'off');
+    }
+
+    public function trustedTypes(Site $site): bool
+    {
+        $t = $this->trustedTypes;
+        return is_bool($t) ? $t : (bool) ($t[$site->key] ?? $t['*'] ?? true);
     }
 
     /** The header of a site's pages, [name, value]; null when its mode is off. @return ?array{0:string,1:string} */
@@ -97,6 +110,10 @@ final class Csp
             }
         }
         $d += ['object-src' => ["'none'"], 'base-uri' => ["'self'"], 'frame-ancestors' => ["'self'"]];
+        if ($this->trustedTypes($site)) {
+            $d['require-trusted-types-for'] = ["'script'"];
+            $d['trusted-types'] = $own['trusted-types'] ?? ["'none'"];
+        }
         return implode('; ', array_map(fn ($name, $sources) => $name . ' ' . implode(' ', $sources), array_keys($d), $d));
     }
 
@@ -155,6 +172,15 @@ final class Csp
     {
         $out = [];
         foreach ((array) ($site->declaration['csp'] ?? []) as $name => $sources) {
+            if ($name === 'trusted-types' && is_array($sources)) {
+                foreach ($sources as $policy) {
+                    if (!is_string($policy) || !(preg_match('~^[A-Za-z0-9#=_/@.%-]+$~', $policy) || $policy === "'allow-duplicates'")) {
+                        throw new \InvalidArgumentException('site.json csp: trusted-types ' . json_encode($policy) . ' is not a policy name');
+                    }
+                    $out[$name][] = $policy;
+                }
+                continue;
+            }
             if (!isset(self::DIRECTIVES[$name]) || !is_array($sources)) {
                 throw new \InvalidArgumentException("site.json csp: {$name} is not a directive a site may add to");
             }

@@ -77,7 +77,7 @@ final class Kernel
         $this->routes = new Routes($this->db);
         $this->cache = new PageCache($this->db, (string) $config->require('cache_dir'));
         $this->queue = new Queue($this->db);
-        $this->csp = new Csp($config->get('csp'), dirname(__DIR__) . '/templates');
+        $this->csp = new Csp($config->get('csp'), dirname(__DIR__) . '/templates', $config->get('trusted_types', true));
         // built pages hold the meta of their styles: a change of a site's policy makes them out of date as a template's does
         $this->templates = new TemplateWatch($this->db, $this->sites, $this->cache, $var, dirname(__DIR__) . '/templates',
             fn (Site $site): string => $this->csp->signature($site));

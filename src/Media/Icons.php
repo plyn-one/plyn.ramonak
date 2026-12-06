@@ -7,8 +7,10 @@ use Ramonak\Http\Response;
 use Ramonak\Site;
 
 /**
- * A site's icons, all from the one SVG it declares (site.json icon: {"svg": "<a file of its templates>", "background":
- * "#rrggbb"}): the browser's tab (favicon.ico of 16, 32 and 48 px, asked for at the root by browsers and crawlers that
+ * A site's icons, all from its one logo: icon.svg among its templates, found there without a word in site.json (which
+ * may name another file and the background: icon: {"svg": "<a file of its templates>", "background": "#rrggbb"}; the
+ * background is otherwise the logo's first fill). The same file is the logo of its pages: site.logo, a data URI for an
+ * img of the header, so a logo lives in one place. The icons: the browser's tab (favicon.ico of 16, 32 and 48 px, asked for at the root by browsers and crawlers that
  * read no page, and the SVG itself), the home screen of an iPhone (apple-touch-icon.png, 180 px on the background, as iOS
  * draws no transparency) and of Android (icon-192.png, icon-512.png and a maskable icon on the background, in
  * manifest.webmanifest). Each host answers them at its root; the pictures are made with Imagick on the first request and
@@ -22,20 +24,43 @@ final class Icons
 
     public function __construct(private string $varDir) {}
 
-    /** @return ?array{svg:string,background:string} the site's icon, or null when it declares none */
+    /** @var array<string,?array{svg:string,background:string}> read once per file and change */
+    private static array $read = [];
+
+    /** @return ?array{svg:string,background:string} the site's icon, or null when it has no logo */
     public static function declared(Site $site): ?array
     {
-        $icon = $site->declaration['icon'] ?? null;
-        if (!is_array($icon) || !is_string($icon['svg'] ?? null)) {
+        $icon = $site->declaration['icon'] ?? [];
+        $icon = is_array($icon) ? $icon : [];
+        $file = $site->dir . '/templates/' . basename(is_string($icon['svg'] ?? null) ? $icon['svg'] : 'icon.svg');
+        $stamp = @filemtime($file);
+        if ($stamp === false) {
             return null;
         }
-        $file = $site->dir . '/templates/' . basename($icon['svg']);
-        if (!is_file($file)) {
+        $key = $file . "\n" . $stamp . "\n" . json_encode($icon);
+        if (!array_key_exists($key, self::$read)) {
+            $svg = (string) file_get_contents($file);
+            $background = (string) ($icon['background'] ?? self::firstFill($svg) ?? '#ffffff');
+            self::$read[$key] = ['svg' => $svg, 'background' => preg_match('/^#[0-9a-f]{6}$/', $background = strtolower($background)) ? $background : '#ffffff'];
+        }
+        return self::$read[$key];
+    }
+
+    /** The logo of the site's pages, as a data URI for an img; null when it has none. */
+    public static function dataUri(Site $site): ?string
+    {
+        $icon = self::declared($site);
+        return $icon === null ? null : 'data:image/svg+xml,' . rawurlencode(trim($icon['svg']));
+    }
+
+    /** The first colour an SVG fills with (#rgb or #rrggbb), as #rrggbb. */
+    private static function firstFill(string $svg): ?string
+    {
+        if (!preg_match('~\bfill\s*[=:]\s*["\']?\s*#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b~', $svg, $m)) {
             return null;
         }
-        $background = (string) ($icon['background'] ?? '#ffffff');
-        return ['svg' => (string) file_get_contents($file),
-            'background' => preg_match('/^#[0-9a-fA-F]{6}$/', $background) ? strtolower($background) : '#ffffff'];
+        $hex = strlen($m[1]) === 3 ? $m[1][0] . $m[1][0] . $m[1][1] . $m[1][1] . $m[1][2] . $m[1][2] : $m[1];
+        return '#' . strtolower($hex);
     }
 
     /** The version of a site's icons, for the links of its pages; null when it has none. */

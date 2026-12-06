@@ -142,7 +142,8 @@ Every page, by default and without a module of its own:
   `x-default`;
 - correct status codes, HEAD, and no trailing-slash or case duplicates (one form, the other 301);
 - `sitemap.xml` per site and language from publications; `robots.txt` per site;
-- the site's icons from the one SVG its site.json names (`icon`: `svg`, a file of its templates, and `background`):
+- the site's icons from its one logo, `icon.svg` among its templates (site.json `icon` may name another file and the
+  background, otherwise the logo's first fill); the same file is the pages' logo, `site.logo` (a data URI):
   `/favicon.ico` (16, 32, 48 px), `/icon.svg`, `/apple-touch-icon.png` (180 px on the background), the Android icons and
   `/manifest.webmanifest`, at the root of each host, made on first request; every page links them with their version;
 - on any installation marked experimental: `X-Robots-Tag: noindex, nofollow` on every response and an empty sitemap.
@@ -184,7 +185,10 @@ by page (the first paint), so in enforce a page carries them in a meta right aft
 of its head; the head is the template's, and what a page's content holds is in its body, where no style gains trust.
 A page without the meta keeps the header: scripts closed, inline styles allowed. A site names what else it uses in
 `site.json` `csp` (a map's tiles, a video's frame); scripts never open to `'unsafe-inline'`, `'unsafe-eval'` or `*`. A
-change of the mode or of a site's sources makes its built pages out of date, as a template's change does.
+change of the mode or of a site's sources makes its built pages out of date, as a template's change does. Trusted Types
+are on with it by default (config `trusted_types`, for all sites or by site key): no script may turn a string into
+markup or code (innerHTML, document.write, eval, a script's src) and no policy may be made (`trusted-types 'none'`),
+unless a site names its own in `site.json` `csp` `trusted-types`.
 
 A page waits for no stylesheet and asks first for what it shows first. The link of its Prastora core marked
 `data-prastora-inline` becomes the core's rules the page can use, and a `<style data-ramonak-subset>` of the site's own

@@ -95,6 +95,19 @@ final class IconsTest extends TestCase
         $this->assertNotEmpty(glob($this->dir . '/var/icons/example/*/favicon.ico'), 'kept for the next request');
     }
 
+    public function testTheLogoIsFoundAmongTheTemplatesAndServesThePagesToo(): void
+    {
+        $dir = $this->dir . '/site';
+        mkdir($dir . '/templates', 0777, true);
+        file_put_contents($dir . '/templates/icon.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#a3c" d="M0 0h8v8H0z"/></svg>');
+        $site = fn (array $declaration = []) => new Site(1, 'own', 'ru', true, ['ru' => ['prefix' => '', 'machine' => false, 'position' => 0]], ['own.test' => 'primary'], $declaration, $dir);
+        $this->assertSame('#aa33cc', Icons::declared($site())['background'], "the logo's first fill, without a word in site.json");
+        $this->assertSame('#102030', Icons::declared($site(['icon' => ['background' => '#102030']]))['background']);
+        $this->assertStringStartsWith('data:image/svg+xml,%3Csvg', (string) Icons::dataUri($site()));
+        $this->assertNull(Icons::declared($site(['icon' => ['svg' => 'other.svg']])), 'another file named, and absent');
+        $this->assertStringContainsString('"logo":', json_encode(['logo' => Icons::dataUri($site())]));
+    }
+
     public function testASiteWithoutAnIconHasNone(): void
     {
         $site = new Site(1, 'bare', 'ru', true, ['ru' => ['prefix' => '', 'machine' => false, 'position' => 0]], ['bare.test' => 'primary'], [], '/nowhere');
