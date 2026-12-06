@@ -39,7 +39,7 @@ final class CspTest extends TestCase
         $this->assertSame('Content-Security-Policy', $name);
         preg_match('~<script>(.*?)</script>~s', (string) file_get_contents(self::TEMPLATES . '/head.twig'), $theme);
         $hash = "'sha256-" . base64_encode(hash('sha256', $theme[1], true)) . "'";
-        $this->assertSame("default-src 'self'; script-src 'self' {$hash}; style-src 'self' 'unsafe-inline'; style-src-attr 'none'; "
+        $this->assertSame("default-src 'self'; script-src 'self' {$hash} 'unsafe-inline'; style-src 'self' 'unsafe-inline'; style-src-attr 'none'; "
             . "img-src 'self' data:; frame-src 'none'; worker-src 'none'; form-action 'self'; object-src 'none'; base-uri 'self'; "
             . "frame-ancestors 'self'", $policy);
         $this->assertSame('Content-Security-Policy-Report-Only', (new Csp('report-only', self::TEMPLATES))->header($site)[0]);

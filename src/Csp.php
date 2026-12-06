@@ -86,6 +86,11 @@ final class Csp
             } elseif (!isset($own[$name]) && in_array($name, ['connect-src', 'font-src', 'media-src', 'manifest-src'], true)) {
                 continue; // 'self' of default-src says it already
             }
+            if ($name === 'script-src' && preg_grep("~^'sha~", $sources)) {
+                // for a browser of CSP 1, which knows no hashes and would block the engine's own inline script: one that
+                // knows them ignores 'unsafe-inline' beside a hash, so nothing opens where a hash is read
+                $sources[] = "'unsafe-inline'";
+            }
             $d[$name] = array_values(array_unique($sources));
             if ($name === 'style-src') {
                 $d['style-src-attr'] = ["'none'"];
