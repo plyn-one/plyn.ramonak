@@ -126,8 +126,8 @@ final class StatsTest extends TestCase
         $this->assertSame(['search', 'Yandex', 'yandex.ru', 2, 1], [$first['source'], $first['source_name'], $first['referrer'], $first['pages'], $first['leads']]);
         $this->assertSame(['desktop', 'Windows', 'Chrome', 'en'], [$first['device'], $first['os'], $first['browser'], $first['lang']]);
         $this->assertSame(['page', 'page', 'lead'], array_column($first['requests'], 'kind'), 'the held form is not shown');
-        $this->assertSame(['campaign', 'newsletter', 'winter / email', 'smartphone', 'iOS', 'Safari', 'be'],
-            [$campaign['source'], $campaign['source_name'], $campaign['campaign'], $campaign['device'], $campaign['os'], $campaign['browser'], $campaign['lang']]);
+        $this->assertSame(['campaign', 'newsletter', 'winter', 'email', 'smartphone', 'iOS', 'Safari', 'be'],
+            [$campaign['source'], $campaign['source_name'], $campaign['campaign'], $campaign['medium'], $campaign['device'], $campaign['os'], $campaign['browser'], $campaign['lang']]);
         $this->assertSame(['direct', 'search', 'write to [email]'], [$back['source'], $back['requests'][0]['kind'], $back['requests'][0]['detail']]);
 
         $day = $this->k->stats->day($t);
@@ -175,6 +175,32 @@ final class StatsTest extends TestCase
         touch($this->dir . '/logs/access-old.log', time() - 86400);
         $this->write($this->line($this->t0, '/', '198.51.0.0', self::CHROME, $lang));
         $this->assertSame(['visits' => 2, 'requests' => 2], array_intersect_key($this->k->collectStats(), ['visits' => 0, 'requests' => 0]));
+    }
+
+    public function testSearchPhrasesComeFromTheEnginesAndReplaceTheirDays(): void
+    {
+        $admin = new Actor('klucnik', 'administratar', 'klucnik');
+        $put = fn (string $engine, array $rows, ?Actor $as = null) => $this->k->operations->run($this->site, $as ?? $admin, 'stats.phrases_put',
+            ['engine' => $engine, 'from' => '2026-12-01', 'to' => '2026-12-03', 'rows' => $rows]);
+        $put('google', [
+            ['day' => '2026-12-01', 'phrase' => 'Адвокат Интерпол', 'page' => '/en/contacts', 'impressions' => 10, 'clicks' => 2, 'position' => 4],
+            ['day' => '2026-12-02', 'phrase' => 'адвокат интерпол', 'page' => '/be', 'impressions' => 30, 'clicks' => 0, 'position' => 8],
+            ['day' => '2026-12-09', 'phrase' => 'outside the days', 'impressions' => 1, 'clicks' => 1, 'position' => 1],
+        ]);
+        $put('yandex', [['day' => '2026-12-02', 'phrase' => 'адвокат интерпол', 'impressions' => 60, 'clicks' => 3, 'position' => 2.5]]);
+        $all = $this->op('stats.phrases', ['from' => '2026-12-01', 'to' => '2026-12-31']);
+        $this->assertSame(['адвокат интерпол'], array_column($all['rows'], 'value'), 'one phrase whatever its letters, none outside the days');
+        $r = $all['rows'][0];
+        $this->assertSame([100, 5, ['google', 'yandex'], '/be'], [$r['impressions'], $r['clicks'], $r['engines'], $r['top']]);
+        $this->assertEqualsWithDelta((10 * 4 + 30 * 8 + 60 * 2.5) / 100, $r['position'], 0.05, 'the position weighted by impressions');
+        $this->assertSame(['google' => '2026-12-02', 'yandex' => '2026-12-02'], $all['latest']);
+        $this->assertSame(['/be', '/en/contacts'], array_column($this->op('stats.phrases', ['from' => '2026-12-01', 'to' => '2026-12-31', 'by' => 'page'])['rows'], 'value'));
+        // a later report of the same days replaces them
+        $put('google', [['day' => '2026-12-02', 'phrase' => 'экстрадиция', 'page' => '/', 'impressions' => 5, 'clicks' => 1, 'position' => 3]]);
+        $rows = $this->op('stats.phrases', ['from' => '2026-12-01', 'to' => '2026-12-31'])['rows'];
+        $this->assertSame([['адвокат интерпол', 60], ['экстрадиция', 5]], array_map(fn ($r) => [$r['value'], $r['impressions']], $rows));
+        $this->expectException(OperationError::class);
+        $put('google', [], new Actor('m-1', 'davierany', 'claude'));
     }
 
     public function testReportsCheckTheirInput(): void

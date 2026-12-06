@@ -27,7 +27,7 @@ final class Vynik
     /** address => dimension of the report */
     public const REPORTS = ['pages' => 'page', 'entry' => 'entry', 'exit' => 'exit', 'sources' => 'source_name', 'kinds' => 'source',
         'referrers' => 'referrer', 'campaigns' => 'campaign', 'search' => 'search', 'leads' => 'lead', 'countries' => 'country',
-        'devices' => 'device', 'systems' => 'os', 'browsers' => 'browser', 'languages' => 'lang'];
+        'devices' => 'device', 'systems' => 'os', 'browsers' => 'browser', 'languages' => 'lang', 'mediums' => 'medium', 'ad-terms' => 'term', 'ads' => 'content'];
     private const POLICY = "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
     private Sessions $sessions;
@@ -99,6 +99,7 @@ final class Vynik
             $response = match (true) {
                 $slug === '' => $this->overview($site, $words, $period),
                 $slug === 'visits' => $this->journal($site, $words, $period, (int) ($q['before'] ?? 0)),
+                $slug === 'phrases' => $this->phrasesPage($site, $words, $period, is_string($q['by'] ?? null) ? $q['by'] : ''),
                 isset(self::REPORTS[$slug]) => $this->report($site, $words, $period, $slug),
                 default => null,
             };
@@ -172,6 +173,7 @@ final class Vynik
     {
         $menu = [['href' => '/', 'title' => $words('overview'), 'here' => $here === '']];
         $menu[] = ['href' => '/visits', 'title' => $words('journal'), 'here' => $here === 'visits'];
+        $menu[] = ['href' => '/phrases', 'title' => $words('phrases'), 'here' => $here === 'phrases'];
         foreach (self::REPORTS as $slug => $dimension) {
             $menu[] = ['href' => '/' . $slug, 'title' => $words('d_' . $dimension), 'here' => $here === $slug];
         }
@@ -210,7 +212,8 @@ final class Vynik
                 'rows' => $this->rows($site, $words, $dimension, $period, 6, $t['visits'])];
         }
         return $this->page('overview.twig', $this->context($site, $words, $period, '') + ['totals' => $totals,
-            'chart_days' => Chart::bars($days, $words('by_day')), 'chart_hours' => Chart::bars($hours, $words('last_24')), 'tops' => $tops]);
+            'chart_days' => Chart::bars($days, $words('by_day')), 'chart_hours' => Chart::bars($hours, $words('last_24')), 'tops' => $tops,
+            'phrases' => $this->phraseRows($site, $period, 'phrase', 8)]);
     }
 
     private function report(Site $site, Words $words, array $period, string $slug): Response
@@ -241,13 +244,33 @@ final class Vynik
             'when' => $time($v['started_at'], 'd.m.Y H:i'), 'country' => $v['country'] === '' ? '' : $words->value('country', $v['country']),
             'device' => implode(' · ', array_filter([$v['device'] === '' ? '' : $words->value('device', $v['device']), $v['os'], $v['browser']])),
             'source' => $words->value('source_name', $v['source'] . ($v['source_name'] !== '' ? '|' . $v['source_name'] : '')),
-            'referrer' => $v['referrer'], 'campaign' => $v['campaign'], 'lang' => $v['lang'], 'pages' => $v['pages'], 'leads' => $v['leads'],
+            'referrer' => $v['referrer'], 'campaign' => implode(' · ', array_filter([$v['campaign'], $v['term']])), 'lang' => $v['lang'], 'pages' => $v['pages'], 'leads' => $v['leads'],
             'duration' => self::duration($v['ended_at'] - $v['started_at']),
             'requests' => array_map(fn ($h) => ['at' => $time($h['at'], 'H:i:s'), 'path' => $h['path'], 'link' => $site->url($h['path']),
                 'note' => match ($h['kind']) { 'lead' => $words('lead'), 'search' => $words('search_kind') . ': ' . ($h['detail'] ?? ''), default => '' }], $v['requests']),
         ], $found['visits']);
         $more = $found['more'] === null ? null : '/visits?' . http_build_query(['before' => $found['more']['before']] + ($period['query'] === '' ? [] : self::query($period['query'])));
         return $this->page('visits.twig', $this->context($site, $words, $period, 'visits') + ['visits' => $visits, 'more' => $more]);
+    }
+
+    /** @return array{rows:list<array<string,mixed>>,latest:array<string,string>} phrases (or pages) as a reader sees them */
+    private function phraseRows(Site $site, array $period, string $by, int $limit): array
+    {
+        $found = $this->stats->phrases($site, ['from' => $period['from'], 'to' => $period['to'], 'by' => $by, 'limit' => $limit]);
+        return ['latest' => array_map(fn ($d) => self::date((string) $d), $found['latest']), 'rows' => array_map(fn ($r) => ['value' => $r['value'],
+            'link' => $by === 'page' ? $site->url($r['value']) : null, 'engines' => implode(', ', array_map('ucfirst', $r['engines'])),
+            'impressions' => self::n($r['impressions']), 'clicks' => self::n($r['clicks']), 'ctr' => self::percent((float) $r['ctr']),
+            'position' => number_format((float) $r['position'], 1, ',', ''), 'top' => $r['top'],
+            'top_link' => $by === 'phrase' && $r['top'] !== '' ? $site->url($r['top']) : null], $found['rows'])];
+    }
+
+    private function phrasesPage(Site $site, Words $words, array $period, string $by): Response
+    {
+        $by = $by === 'page' ? 'page' : 'phrase';
+        $q = $period['query'] === '' ? '' : '&' . $period['query'];
+        return $this->page('phrases.twig', $this->context($site, $words, $period, 'phrases') + ['by' => $by, 'phrases' => $this->phraseRows($site, $period, $by, 500),
+            'tabs' => [['href' => '/phrases?by=phrase' . $q, 'title' => $words('by_phrase'), 'here' => $by === 'phrase'],
+                ['href' => '/phrases?by=page' . $q, 'title' => $words('by_page'), 'here' => $by === 'page']]]);
     }
 
     private function page(string $template, array $context, int $status = 200): Response

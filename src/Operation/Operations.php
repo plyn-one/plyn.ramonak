@@ -52,6 +52,8 @@ final class Operations
         'stats.summary' => ['supracoŭnik', 'statsSummary', false],
         'stats.breakdown' => ['supracoŭnik', 'statsBreakdown', false],
         'stats.visits' => ['supracoŭnik', 'statsVisits', false],
+        'stats.phrases' => ['supracoŭnik', 'statsPhrases', false],
+        'stats.phrases_put' => ['administratar', 'statsPhrasesPut', true],
         'vynik.sessions' => ['administratar', 'vynikSessions', false],
         'vynik.revoke' => ['administratar', 'vynikRevoke', true],
     ];
@@ -99,6 +101,9 @@ final class Operations
         }
         if (isset($input['redirects']) && is_array($input['redirects'])) {
             $input['redirects'] = count($input['redirects']);
+        }
+        if (isset($input['rows']) && is_array($input['rows'])) {
+            $input['rows'] = count($input['rows']);
         }
         return $input;
     }
@@ -634,6 +639,18 @@ final class Operations
     private function statsVisits(Site $site, Actor $actor, array $input): array
     {
         return $this->stats()->visits($site, $input);
+    }
+
+    /** The search phrases of a period as the engines reported them, the most clicked first (by: phrase or page; engine; limit). */
+    private function statsPhrases(Site $site, Actor $actor, array $input): array
+    {
+        return $this->stats()->phrases($site, $input);
+    }
+
+    /** What a search engine reports of the site's phrases for some days, brought by Klučnik: {engine, from, to, rows}. */
+    private function statsPhrasesPut(Site $site, Actor $actor, array $input): array
+    {
+        return $this->stats()->phrasesPut($site, $input);
     }
 
     /** Who has entered the site's statistics (vynik) and is in now: members, names, when they came, were last seen and asked about. */

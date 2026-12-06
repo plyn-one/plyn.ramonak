@@ -13,6 +13,10 @@
   <h2>{{ words.last_24 }}</h2>
   {{ chart_hours|raw }}
 </section>
+<section>
+  <h2><a href="/phrases">{{ words.phrases }}</a></h2>
+  {% include 'phrase-table.twig' with {rows: phrases.rows, by: 'phrase'} %}
+</section>
 <div class="tops">
   {% for top in tops %}
   <section>

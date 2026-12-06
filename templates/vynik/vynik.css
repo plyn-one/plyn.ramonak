@@ -26,7 +26,10 @@ button.quiet { background: none; color: var(--muted); padding: .2rem .4rem; }
 .menu { display: flex; flex-direction: column; gap: .1rem; position: sticky; top: 1rem; align-self: start; }
 .menu a { padding: .35rem .6rem; border-radius: 6px; color: var(--text); }
 .menu a[aria-current] { background: var(--here); color: var(--accent); font-weight: 600; }
-.menu a:nth-child(2) { margin-bottom: .6rem; }
+.menu a:nth-child(3) { margin-bottom: .6rem; }
+.note { color: var(--muted); }
+.tabs a { margin-right: 1rem; }
+.tabs a[aria-current] { font-weight: 600; color: var(--text); }
 main { min-width: 0; }
 main.alone { max-width: 34rem; margin: 4rem auto; background: var(--card); padding: 2rem; border-radius: 10px; border: 1px solid var(--line); }
 .period { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; align-items: center; margin-bottom: 1.2rem; color: var(--muted); }
@@ -68,7 +71,7 @@ meter { display: block; width: 100%; height: .3rem; margin-top: .25rem; }
 @media (max-width: 760px) {
   .frame { grid-template-columns: 1fr; padding: .8rem; }
   .menu { position: static; flex-direction: row; flex-wrap: wrap; }
-  .menu a:nth-child(2) { margin-bottom: 0; }
+  .menu a:nth-child(3) { margin-bottom: 0; }
   .visits summary { grid-template-columns: 1fr; gap: .1rem; }
   .visits .count { text-align: left; }
   .tops { grid-template-columns: 1fr; }

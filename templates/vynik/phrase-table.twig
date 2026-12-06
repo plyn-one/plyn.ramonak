@@ -1,0 +1,23 @@
+{# phrases or pages as the search engines report them: clicks, impressions, click rate, position, the page or phrase most shown #}
+{% if rows is empty %}
+<p class="empty">{{ words.no_phrases }}</p>
+{% else %}
+<table>
+  <thead><tr>
+    <th scope="col">{{ by == 'page' ? words.page : words.phrase }}</th><th scope="col">{{ words.engines }}</th>
+    <th scope="col" class="n">{{ words.clicks }}</th><th scope="col" class="n">{{ words.impressions }}</th>
+    <th scope="col" class="n">{{ words.ctr }}</th><th scope="col" class="n">{{ words.position }}</th>
+    <th scope="col">{{ by == 'page' ? words.phrase : words.page }}</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <th scope="row">{% if r.link %}<a href="{{ r.link }}" rel="noopener noreferrer" target="_blank">{{ r.value }}</a>{% else %}{{ r.value }}{% endif %}</th>
+      <td>{{ r.engines }}</td><td class="n">{{ r.clicks }}</td><td class="n">{{ r.impressions }}</td>
+      <td class="n">{{ r.ctr }}</td><td class="n">{{ r.position }}</td>
+      <td>{% if r.top_link %}<a href="{{ r.top_link }}" rel="noopener noreferrer" target="_blank">{{ r.top }}</a>{% else %}{{ r.top }}{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

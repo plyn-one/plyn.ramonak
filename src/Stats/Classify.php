@@ -107,8 +107,9 @@ final class Classify
         $own = $host !== '' && in_array($host, array_map(fn ($h) => (string) preg_replace('/^www\./', '', $h), $ownHosts), true);
         $kept = $host === '' || $own ? '' : $host . (isset($r['path']) && $r['path'] !== '/' ? mb_substr((string) $r['path'], 0, 150) : '');
         if ($tag('utm_source') !== '' || $tag('utm_campaign') !== '') {
-            return ['source' => 'campaign', 'source_name' => $tag('utm_source') ?: $host,
-                'referrer' => $kept, 'campaign' => implode(' / ', array_filter([$tag('utm_campaign'), $tag('utm_medium')]))];
+            // the tags an ad carries, as Yandex Direct and Google Ads fill them in: campaign, channel, keyword, ad
+            return ['source' => 'campaign', 'source_name' => $tag('utm_source') ?: $host, 'referrer' => $kept, 'campaign' => $tag('utm_campaign'),
+                'medium' => $tag('utm_medium'), 'term' => $tag('utm_term'), 'content' => $tag('utm_content')];
         }
         foreach (['gclid' => 'Google Ads', 'yclid' => 'Yandex Direct', 'msclkid' => 'Microsoft Ads'] as $mark => $name) {
             if ($tag($mark) !== '') {

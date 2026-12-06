@@ -143,3 +143,6 @@ kola = "usie"
 "file:templates/vynik/message.twig" = { faza = "ściah", rola = "prajava" }
 "file:templates/vynik/vynik.css" = { faza = "ściah", rola = "prajava" }
 "file:tests/VynikTest.php" = { faza = "ściah", rola = "prajava" }
+"file:migrations/009-stats-phrases.sql" = { faza = "ściah", rola = "prajava" }
+"file:templates/vynik/phrases.twig" = { faza = "ściah", rola = "prajava" }
+"file:templates/vynik/phrase-table.twig" = { faza = "ściah", rola = "prajava" }

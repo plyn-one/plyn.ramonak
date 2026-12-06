@@ -18,7 +18,8 @@ final class Stats
 {
     /** dimensions of a visit, summed per day, and their column */
     public const VISIT_DIMENSIONS = ['source' => 'source', 'source_name' => 'source_name', 'referrer' => 'referrer', 'campaign' => 'campaign',
-        'country' => 'country', 'device' => 'device', 'os' => 'os', 'browser' => 'browser', 'lang' => 'lang', 'entry' => 'entry_page', 'exit' => 'last_page'];
+        'country' => 'country', 'device' => 'device', 'os' => 'os', 'browser' => 'browser', 'lang' => 'lang', 'entry' => 'entry_page', 'exit' => 'last_page',
+        'medium' => 'medium', 'term' => 'term', 'content' => 'content'];
     /** dimensions of requests: pages seen, searches of the site, pages a form was sent from */
     public const HIT_DIMENSIONS = ['page', 'search', 'lead'];
     public const SESSION = 1800;
@@ -222,6 +223,95 @@ final class Stats
             'rows' => array_map(fn ($r) => ['value' => (string) $r['value']] + self::figures($r), $rows)];
     }
 
+    /**
+     * What a search engine reports of the site's phrases for some days (the frame's Klučnik brings it from Google Search
+     * Console and Yandex Webmaster): {engine, from, to, rows: [{day, phrase, page?, impressions, clicks, position}]}. The rows
+     * of those days of that engine replace what was kept for them, as an engine revises its last days.
+     */
+    public function phrasesPut(Site $site, array $input): array
+    {
+        $engine = (string) ($input['engine'] ?? '');
+        if (!preg_match('/^[a-z]{2,16}$/D', $engine)) {
+            throw new OperationError('input_invalid', 'engine is the name of a search engine, such as google or yandex');
+        }
+        if (!isset($input['from'], $input['to']) || !is_array($input['rows'] ?? null) || count($input['rows']) > 50000) {
+            throw new OperationError('input_invalid', 'phrases_put needs from, to and rows (a list of at most 50000)');
+        }
+        [$from, $to] = $this->period(['from' => (string) $input['from'], 'to' => (string) $input['to']]);
+        $kept = [];
+        foreach ($input['rows'] as $r) {
+            $day = (string) ($r['day'] ?? '');
+            $phrase = mb_substr(trim(mb_strtolower((string) ($r['phrase'] ?? ''))), 0, 191);
+            if ($phrase === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $day) || $day < $from || $day > $to) {
+                continue;
+            }
+            $page = (string) ($r['page'] ?? '');
+            $page = str_starts_with($page, '/') ? mb_substr($page, 0, 191) : '';
+            $shown = max(0, (int) ($r['impressions'] ?? 0));
+            $weight = max(1, $shown);
+            $k = $day . "\n" . $phrase . "\n" . $page;
+            $s = $kept[$k] ?? [0, 0, 0.0, 0];
+            $kept[$k] = [$s[0] + $shown, $s[1] + max(0, (int) ($r['clicks'] ?? 0)), $s[2] + (float) ($r['position'] ?? 0) * $weight, $s[3] + $weight];
+        }
+        $this->db->tx(function () use ($site, $engine, $from, $to, $kept): void {
+            $this->db->exec('DELETE FROM stat_phrase WHERE site_id = ? AND engine = ? AND day BETWEEN ? AND ?', [$site->id, $engine, $from, $to]);
+            foreach ($kept as $k => [$shown, $clicks, $positions, $weight]) {
+                [$day, $phrase, $page] = explode("\n", $k, 3);
+                $this->db->exec('INSERT INTO stat_phrase (site_id, day, engine, phrase, page, impressions, clicks, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    [$site->id, $day, $engine, $phrase, $page, $shown, $clicks, round($positions / $weight, 2)]);
+            }
+        });
+        return ['engine' => $engine, 'from' => $from, 'to' => $to, 'kept' => count($kept)];
+    }
+
+    /**
+     * The phrases of a period, the most clicked first (by: page, the pages they led to), each with its clicks, impressions,
+     * click rate, average position weighted by impressions, its engines and the page (or phrase) most shown with it; latest:
+     * the last day each engine has reported.
+     */
+    public function phrases(Site $site, array $input): array
+    {
+        [$from, $to] = $this->period($input);
+        $by = ($input['by'] ?? 'phrase') === 'page' ? 'page' : 'phrase';
+        $limit = max(1, min(1000, (int) ($input['limit'] ?? 100)));
+        $engine = is_string($input['engine'] ?? null) ? $input['engine'] : null;
+        $raw = $this->db->all('SELECT phrase, page, engine, SUM(impressions) AS shown, SUM(clicks) AS clicks,
+            SUM(position * (CASE WHEN impressions > 0 THEN impressions ELSE 1 END)) AS positions, SUM(CASE WHEN impressions > 0 THEN impressions ELSE 1 END) AS weight
+            FROM stat_phrase WHERE site_id = ? AND day BETWEEN ? AND ?' . ($engine !== null ? ' AND engine = ?' : '') . ' GROUP BY phrase, page, engine',
+            [$site->id, $from, $to, ...($engine !== null ? [$engine] : [])]);
+        $rows = [];
+        foreach ($raw as $r) {
+            $key = (string) ($by === 'page' ? $r['page'] : $r['phrase']);
+            $other = (string) ($by === 'page' ? $r['phrase'] : $r['page']);
+            if ($key === '') {
+                continue;
+            }
+            $o = $rows[$key] ?? ['value' => $key, 'impressions' => 0, 'clicks' => 0, 'positions' => 0.0, 'weight' => 0, 'engines' => [], 'others' => []];
+            $o['impressions'] += (int) $r['shown'];
+            $o['clicks'] += (int) $r['clicks'];
+            $o['positions'] += (float) $r['positions'];
+            $o['weight'] += (int) $r['weight'];
+            $o['engines'][(string) $r['engine']] = true;
+            if ($other !== '') {
+                $o['others'][$other] = ($o['others'][$other] ?? 0) + (int) $r['shown'];
+            }
+            $rows[$key] = $o;
+        }
+        $out = [];
+        foreach ($rows as $o) {
+            arsort($o['others']);
+            $engines = array_keys($o['engines']);
+            sort($engines);
+            $out[] = ['value' => $o['value'], 'impressions' => $o['impressions'], 'clicks' => $o['clicks'],
+                'ctr' => $o['impressions'] > 0 ? round($o['clicks'] / $o['impressions'], 3) : 0.0,
+                'position' => $o['weight'] > 0 ? round($o['positions'] / $o['weight'], 1) : 0.0, 'engines' => $engines,
+                'top' => (string) (array_key_first($o['others']) ?? '')];
+        }
+        usort($out, fn ($a, $b) => [$b['clicks'], $b['impressions'], $a['value']] <=> [$a['clicks'], $a['impressions'], $b['value']]);
+        $latest = array_column($this->db->all('SELECT engine, MAX(day) AS day FROM stat_phrase WHERE site_id = ? GROUP BY engine ORDER BY engine', [$site->id]), 'day', 'engine');
+        return ['from' => $from, 'to' => $to, 'by' => $by, 'latest' => $latest, 'rows' => array_slice($out, 0, $limit)];
+    }
+
     /** The journal of visits, the latest first, each with its requests; before: the id of the last visit of the previous page. */
     public function visits(Site $site, array $input): array
     {
@@ -235,7 +325,8 @@ final class Stats
             $hits = $this->db->all("SELECT at, kind, path, detail FROM stat_hit WHERE visit_id = ? AND kind <> 'held' ORDER BY at, id", [$v['id']]);
             $out[] = ['id' => (int) $v['id'], 'started_at' => (int) $v['started_at'], 'ended_at' => (int) $v['ended_at'], 'pages' => (int) $v['pages'],
                 'leads' => (int) $v['leads'], 'lang' => $v['lang'], 'source' => $v['source'], 'source_name' => $v['source_name'], 'referrer' => $v['referrer'],
-                'campaign' => $v['campaign'], 'country' => $v['country'], 'device' => $v['device'], 'os' => $v['os'], 'browser' => $v['browser'],
+                'campaign' => $v['campaign'], 'medium' => $v['medium'], 'term' => $v['term'], 'content' => $v['content'],
+                'country' => $v['country'], 'device' => $v['device'], 'os' => $v['os'], 'browser' => $v['browser'],
                 'requests' => array_map(fn ($h) => ['at' => (int) $h['at'], 'kind' => $h['kind'], 'path' => $h['path']] + ($h['detail'] !== '' ? ['detail' => $h['detail']] : []), $hits)];
         }
         return ['visits' => $out, 'more' => count($visits) === $limit ? ['before' => (int) end($visits)['id']] : null];

@@ -1,0 +1,8 @@
+{% extends 'layout.twig' %}
+{% block title %}{{ words.phrases }}{% endblock %}
+{% block main %}
+<h1>{{ words.phrases }}</h1>
+<p class="note">{{ words.phrases_note }}{% for engine, day in phrases.latest %} {{ engine|capitalize }}: {{ words.latest }} {{ day }}.{% endfor %}</p>
+<p class="tabs">{% for t in tabs %}<a href="{{ t.href }}"{% if t.here %} aria-current="true"{% endif %}>{{ t.title }}</a>{% endfor %}</p>
+{% include 'phrase-table.twig' with {rows: phrases.rows, by: by} %}
+{% endblock %}

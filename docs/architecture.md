@@ -119,7 +119,10 @@ and does not name itself a robot; requests of one browser at one address with le
 one visit, which keeps a keyed hash of them, never the address. A form sent is a lead of its visit once the site kept it
 and holds no doubt of it: `form.release` makes a held one a lead on the day it was sent. Visits and their requests
 (`stat_visit`, `stat_hit`) are kept `keep_days`; their sums per day by page, source, country, device and the rest
-(`stat_day`) for good. `stats.summary`, `stats.breakdown` and `stats.visits` read them.
+(`stat_day`) for good. `stats.summary`, `stats.breakdown` and `stats.visits` read them. The phrases people searched the
+site by come from the search engines themselves: the frame's Klučnik brings them every day from Google Search Console
+and Yandex Webmaster (`stats.phrases_put`, the days it brings replacing those kept, `stat_phrase`), and `stats.phrases`
+reads them by phrase or by page. A visit from an ad keeps its tags: campaign, medium, term (its keyword) and content.
 
 vynik: the same statistics as pages for people at `vynik.<domain of a site>` (`src/Vynik`, `templates/vynik`), drawn on
 the server with no script. A person enters with a pass from the owner's Klučnik (config `vynik`: `klucnik`, or `sites.<site
