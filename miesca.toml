@@ -119,3 +119,10 @@ kola = "usie"
 "file:tests/SearchTest.php" = { faza = "ściah", rola = "prajava" }
 "file:examples/sites/example/templates/search.twig" = { faza = "ściah", rola = "prajava" }
 "file:examples/sites/example/templates/icon.svg" = { faza = "ściah", rola = "prajava" }
+"dir:src/Stats" = { faza = "ściah", rola = "prajava" }
+"file:migrations/007-stats.sql" = { faza = "ściah", rola = "prajava" }
+"file:src/Stats/Stats.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Stats/Collect.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Stats/Classify.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Stats/GeoIp.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/StatsTest.php" = { faza = "ściah", rola = "prajava" }
