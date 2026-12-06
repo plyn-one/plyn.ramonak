@@ -70,6 +70,7 @@ final class IconsTest extends TestCase
         $ico = $this->get('/favicon.ico');
         $this->assertSame('image/x-icon', $ico->headers['Content-Type']);
         $frames = new \Imagick();
+        $frames->setFormat('ico'); // an icon file has no magic Imagick knows by itself
         $frames->readImageBlob($ico->body);
         $sizes = [];
         foreach ($frames as $frame) {
