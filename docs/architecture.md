@@ -142,6 +142,9 @@ Every page, by default and without a module of its own:
   `x-default`;
 - correct status codes, HEAD, and no trailing-slash or case duplicates (one form, the other 301);
 - `sitemap.xml` per site and language from publications; `robots.txt` per site;
+- the site's icons from the one SVG its site.json names (`icon`: `svg`, a file of its templates, and `background`):
+  `/favicon.ico` (16, 32, 48 px), `/icon.svg`, `/apple-touch-icon.png` (180 px on the background), the Android icons and
+  `/manifest.webmanifest`, at the root of each host, made on first request; every page links them with their version;
 - on any installation marked experimental: `X-Robots-Tag: noindex, nofollow` on every response and an empty sitemap.
   Indexing is switched on per site, by an administrator.
 

@@ -7,6 +7,7 @@ use Ramonak\Content\Indexing;
 use Ramonak\Content\Publication;
 use Ramonak\Content\Routes;
 use Ramonak\Db;
+use Ramonak\Media\Icons;
 use Ramonak\Search\Index;
 use Ramonak\Site;
 use Twig\Environment;
@@ -80,7 +81,7 @@ final class Renderer
     {
         return ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang, 'settings' => $site->declaration['settings'] ?? [],
             'forms' => array_map(static fn (array $form) => ['title' => $form['title'] ?? [], 'fields' => $form['fields'] ?? [], 'honeypot' => $form['honeypot'] ?? ''], (array) ($site->declaration['forms'] ?? [])),
-            'prastora' => self::prastoraConfig($site->declaration['prastora'] ?? null),
+            'prastora' => self::prastoraConfig($site->declaration['prastora'] ?? null), 'icons' => Icons::version($site),
             'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]];
     }
 
@@ -181,7 +182,7 @@ final class Renderer
         try {
             // a missing page has no versions of its own: its language switch leads to the home of each language
             // made whole as every page is: its first paint and the meta of its styles
-            return $this->finish($site, $lang, $this->env($site)->render($template, ['site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang,
+            return $this->finish($site, $lang, $this->env($site)->render($template, ['site' => ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang, 'icons' => Icons::version($site),
                 'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]],
                 'languages' => $this->languageLinks($site, 0, $lang),
                 'seo' => ['title' => $site->name($lang), 'description' => '', 'canonical' => null, 'alternates' => [], 'x_default' => null,

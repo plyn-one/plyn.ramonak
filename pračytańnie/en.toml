@@ -98,6 +98,8 @@
 "file:src/Media/Images.php" = "smaller copies from a fixed ladder of widths made on first request into a cache that cleans itself; an img of the library in a page gets srcset, sizes (its own, else its width, else the size the site declares for the images of its text in site.json media.sizes), width, height, lazy loading and its alt; image() for templates"
 "file:src/Media/Layout.php" = "the width a picture takes in a page of Prastora, as its sizes: the frames its core declares in its first comment (units, columns, growth, gutter, gap) and the columns of the blocks it is in (data-x, data-xp, data-xw, nested canvases)"
 "file:tests/LayoutTest.php" = "the sizes of a block of columns in each frame, nested canvases, a capped canvas, the frames read from a core's first comment, and the blocks each img of a page is in"
+"file:src/Media/Icons.php" = "a site's icons from the one SVG it declares (site.json icon): favicon.ico, the SVG, apple-touch-icon, Android icons and manifest.webmanifest at the root of each host, made with Imagick on first request; the head links them with their version"
+"file:tests/IconsTest.php" = "the icons of the example site: the files and their types, the manifest, the links of a page, none for a site without an icon"
 "file:tests/MediaTest.php" = "the media library end to end with a codec that writes PNG: one file per image, copies on request, the markup of images, the cleaning of the cache"
 "file:migrations/003-video.sql" = "videos of other services shown in pages: their title and the cover kept in the media library"
 "file:src/Media/Videos.php" = "a YouTube iframe in a page becomes a cover and a link, the player (youtube-nocookie.com) put in place only on a click by the site's script; the job video.cover fetches the title and the cover once into the media library"
@@ -116,3 +118,4 @@
 "file:src/Search/Mcp.php" = "the search as a tool for agents: a stateless read-only Model Context Protocol server at /_ramonak/mcp with search_site and read_page"
 "file:tests/SearchTest.php" = "the search end to end on SQLite: words in any form, the index following publications, moves and removals, the results page closed to search engines, OpenSearch, the tools for agents"
 "file:examples/sites/example/templates/search.twig" = "the results of the example site's search"
+"file:examples/sites/example/templates/icon.svg" = "the example site's icon, from which Ramonak makes its favicon and home-screen icons"

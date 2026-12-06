@@ -19,6 +19,7 @@ use Ramonak\Jobs\Translate;
 use Ramonak\Jobs\Translator;
 use Ramonak\Media\AvifCodec;
 use Ramonak\Media\Codec;
+use Ramonak\Media\Icons;
 use Ramonak\Media\Images;
 use Ramonak\Media\Videos;
 use Ramonak\Operation\Operations;
@@ -222,6 +223,11 @@ final class Kernel
         }
         if ($request->path === '/robots.txt') {
             return Response::text((new Sitemap($this->db, $this->config->experimental()))->robots($site));
+        }
+        if (in_array($request->path, Icons::PATHS, true)
+            && ($icon = (new Icons((string) $this->config->require('var_dir')))->serve($site, $request->path)) !== null) {
+            // the site's icons, made from the one SVG its site.json names: browsers and crawlers ask for /favicon.ico unbidden
+            return $icon;
         }
         if ($request->path === '/opensearch.xml' && Index::declared($site) !== null) {
             return Response::text($this->openSearch($site), 200, 'application/opensearchdescription+xml');

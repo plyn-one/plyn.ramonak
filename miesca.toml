@@ -94,6 +94,8 @@ kola = "usie"
 "file:src/Media/Codec.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Media/AvifCodec.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Media/Images.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Media/Icons.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/IconsTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/MediaTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Media/Layout.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/LayoutTest.php" = { faza = "ściah", rola = "prajava" }
@@ -114,3 +116,4 @@ kola = "usie"
 "file:src/Search/Mcp.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/SearchTest.php" = { faza = "ściah", rola = "prajava" }
 "file:examples/sites/example/templates/search.twig" = { faza = "ściah", rola = "prajava" }
+"file:examples/sites/example/templates/icon.svg" = { faza = "ściah", rola = "prajava" }

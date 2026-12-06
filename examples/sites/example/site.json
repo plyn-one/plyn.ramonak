@@ -6,6 +6,7 @@
     "en": "Example"
   },
   "default_language": "ru",
+  "icon": {"svg": "icon.svg", "background": "#1f5f8b"},
   "indexable": true,
   "domains": {
     "example.test": "primary",
