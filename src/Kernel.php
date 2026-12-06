@@ -210,6 +210,10 @@ final class Kernel
         if ($request->path === '/_ramonak/api') {
             return (new Bridge($this->db, $this->operations, (array) $this->config->get('bridge', [])))->handle($request, $site);
         }
+        if ($request->path === '/_ramonak/forms.js') {
+            return new Response(200, (string) file_get_contents(__DIR__ . '/Forms/forms.js'),
+                ['Content-Type' => 'text/javascript; charset=utf-8', 'Cache-Control' => 'public, max-age=604800']);
+        }
         if (str_starts_with($request->path, '/_ramonak/form/')) {
             $salt = (string) $this->config->get('forms_salt', hash('sha256', (string) $this->config->require('var_dir') . $site->key));
             return (new Forms($this->db, $this->queue, $salt))->handle($site, $request, substr($request->path, strlen('/_ramonak/form/')));

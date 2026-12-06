@@ -44,6 +44,7 @@ final class Operations
         'event.list' => ['davierany', 'eventList', false],
         'form.list' => ['davierany', 'formList', false],
         'form.delete' => ['davierany', 'formDelete', true],
+        'form.release' => ['davierany', 'formRelease', true],
         'content.import' => ['davierany', 'contentImport', true],
         'media.add' => ['davierany', 'mediaAdd', true],
         'seo.audit' => ['supracoŭnik', 'seoAudit', false],
@@ -533,7 +534,10 @@ final class Operations
             . ($state !== '' ? ' WHERE state = ?' : '') . ' ORDER BY id DESC LIMIT 100', $state !== '' ? [$state] : [])];
     }
 
-    /** Entries of the site's forms, newest first: what a visitor sent, the page and language, and whether it was mailed. */
+    /**
+     * Entries of the site's forms, newest first: what a visitor sent, the page and language, whether it was mailed, and
+     * why it is held when the engine doubts it was a person (held: true lists only those).
+     */
     private function formList(Site $site, Actor $actor, array $input): array
     {
         $where = 'site_id = ?';
@@ -544,12 +548,32 @@ final class Operations
                 $params[] = (string) $input[$key];
             }
         }
+        if (!empty($input['held'])) {
+            $where .= ' AND held IS NOT NULL';
+        }
         $limit = max(1, min(200, (int) ($input['limit'] ?? 50)));
-        $rows = $this->db->all("SELECT id, form, lang, page, fields, state, created_at FROM form_entry WHERE {$where} ORDER BY id DESC LIMIT {$limit}", $params);
+        $rows = $this->db->all("SELECT id, form, lang, page, fields, state, held, created_at FROM form_entry WHERE {$where} ORDER BY id DESC LIMIT {$limit}", $params);
         foreach ($rows as &$row) {
             $row['fields'] = json_decode((string) $row['fields'], true);
         }
         return ['entries' => $rows];
+    }
+
+    /** Held entries a person found real: no longer held, and mailed as any other (the job form.notify). */
+    private function formRelease(Site $site, Actor $actor, array $input): array
+    {
+        $ids = array_values(array_filter(array_map('intval', (array) ($input['entries'] ?? [])), fn ($i) => $i > 0));
+        if ($ids === []) {
+            throw new OperationError('input_invalid', 'form.release needs entries: a list of entry ids');
+        }
+        $released = [];
+        foreach ($ids as $id) {
+            if ($this->db->exec('UPDATE form_entry SET held = NULL WHERE site_id = ? AND id = ? AND held IS NOT NULL', [$site->id, $id]) > 0) {
+                $this->queue->push('form.notify', ['entry' => $id]);
+                $released[] = $id;
+            }
+        }
+        return ['released' => $released];
     }
 
     /** Removes form entries for good, such as spam or what a visitor asked to be erased; the event keeps only their ids. */

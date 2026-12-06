@@ -128,6 +128,11 @@ final class Renderer
         if ($this->firstPaint !== null) {
             $html = $this->firstPaint->rewrite($html);
         }
+        // a page with a form of the engine asks for its ticket as it opens (forms.js; the form works without it, held)
+        if (str_contains($html, 'action="/_ramonak/form/') && !str_contains($html, '/_ramonak/forms.js') && ($at = strripos($html, '</body>')) !== false) {
+            $html = substr($html, 0, $at) . '<script src="/_ramonak/forms.js?v=' . substr(hash_file('sha256', dirname(__DIR__) . '/Forms/forms.js') ?: '', 0, 10)
+                . '" defer></script>' . "\n" . substr($html, $at);
+        }
         // after everything that changes the head: the hashes are of the styles as they are sent
         if ($this->csp !== null) {
             $html = $this->csp->meta($site, $html);

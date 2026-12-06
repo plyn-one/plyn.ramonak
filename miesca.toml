@@ -86,6 +86,7 @@ kola = "usie"
 "file:migrations/002-forms.sql" = { faza = "ściah", rola = "prajava" }
 "file:src/Forms/Forms.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Forms/Notify.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Forms/forms.js" = { faza = "ściah", rola = "prajava" }
 "file:src/Forms/Mailer.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Forms/SendmailMailer.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Forms/SmtpMailer.php" = { faza = "ściah", rola = "prajava" }
@@ -112,6 +113,7 @@ kola = "usie"
 "file:src/Search/Embedder.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/CloudflareEmbedder.php" = { faza = "ściah", rola = "prajava" }
 "file:migrations/005-search-meaning.sql" = { faza = "ściah", rola = "prajava" }
+"file:migrations/006-forms-held.sql" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Belarusian.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Search/Mcp.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/SearchTest.php" = { faza = "ściah", rola = "prajava" }

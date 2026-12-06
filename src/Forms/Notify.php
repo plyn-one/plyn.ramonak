@@ -22,6 +22,9 @@ final class Notify
         if ($entry['state'] === 'sent') {
             return 'entry ' . $entry['id'] . ' was sent already';
         }
+        if (($entry['held'] ?? null) !== null) {
+            return 'entry ' . $entry['id'] . ' is held: ' . $entry['held'];
+        }
         $site = $this->sites->byId((int) $entry['site_id']);
         $form = (array) ($site->declaration['forms'][$entry['form']] ?? []);
         $to = array_values(array_filter((array) ($form['notify'] ?? []), fn ($a) => filter_var($a, FILTER_VALIDATE_EMAIL)));

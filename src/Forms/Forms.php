@@ -17,6 +17,11 @@ use Ramonak\Site;
  * A declaration: {"fields": {"name": {"type": "text", "required": true, "max": 120, "label": {"en": "Name"}}, ...},
  * "notify": ["office@example.org"], "honeypot": "website", "title": {"en": "Contact form"}}. Types: text, textarea,
  * email, checkbox.
+ *
+ * A robot that fills the trap is told it succeeded and nothing is kept. One that does not is still told so, but what it
+ * sends is held: kept with its reasons (held) and not mailed, when the request names no Origin (every browser does for a
+ * form), or brings no ticket of when its page opened (forms.js asks for one, GET ?ticket), or comes sooner than a person
+ * could write it (MIN_SECONDS), or carries links of advertising. A person releases a held entry with form.release.
  */
 final class Forms
 {
@@ -24,6 +29,9 @@ final class Forms
     public const LIMIT = 5;
     public const WINDOW = 600;
     private const MAX = ['text' => 200, 'email' => 254, 'textarea' => 5000, 'checkbox' => 1];
+    /** The least time between a page opening and its form sent, and the most a ticket lives. */
+    public const MIN_SECONDS = 3;
+    public const TICKET_DAYS = 7;
 
     public function __construct(private Db $db, private Queue $queue, private string $salt) {}
 
@@ -32,6 +40,11 @@ final class Forms
         $form = $site->declaration['forms'][$name] ?? null;
         if (!is_array($form) || !preg_match('/^[a-z0-9_-]{1,64}$/', $name)) {
             return Response::text('No such form', 404);
+        }
+        if ($request->method === 'GET' && $request->query === 'ticket') {
+            // the moment the page opened, signed: what forms.js puts in the form
+            return new Response(200, self::ticket($this->salt, $site->key, $name, $this->db->now()),
+                ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store']);
         }
         if ($request->method !== 'POST') {
             return new Response(405, '', ['Allow' => 'POST']);
@@ -57,12 +70,16 @@ final class Forms
         if ($recent >= self::LIMIT) {
             return $to('error');
         }
-        $this->db->tx(function () use ($site, $name, $lang, $back, $fields, $client): void {
-            $id = $this->db->insert('INSERT INTO form_entry (site_id, form, lang, page, fields, client, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                [$site->id, $name, $lang, $back, json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $client, 'new', $this->db->now()]);
-            $this->queue->push('form.notify', ['entry' => $id]);
+        $doubts = $this->doubts($site, $name, $request, (string) ($data['_ticket'] ?? ''), $fields);
+        $held = $doubts === [] ? null : implode(' ', $doubts);
+        $this->db->tx(function () use ($site, $name, $lang, $back, $fields, $client, $held): void {
+            $id = $this->db->insert('INSERT INTO form_entry (site_id, form, lang, page, fields, client, state, held, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$site->id, $name, $lang, $back, json_encode($fields, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $client, 'new', $held, $this->db->now()]);
+            if ($held === null) {
+                $this->queue->push('form.notify', ['entry' => $id]);
+            }
         });
-        return $to('sent');
+        return $to('sent'); // held or not: a robot learns nothing
     }
 
     /**
@@ -125,6 +142,41 @@ final class Forms
             $fields[$key] = $value;
         }
         return $fields;
+    }
+
+    /** The signed moment a page with a form opened: "<unix time>.<32 hex>". */
+    public static function ticket(string $salt, string $site, string $form, int $at): string
+    {
+        return $at . '.' . substr(hash_hmac('sha256', $site . '/' . $form . '/' . $at, $salt), 0, 32);
+    }
+
+    /**
+     * Why an entry looks sent by a robot, if it does: no Origin (a browser always names it for a form), no ticket or a
+     * forged one, sent within MIN_SECONDS of its page opening or with a ticket older than TICKET_DAYS, links of advertising.
+     * @param array<string,string|bool> $fields
+     * @return list<string>
+     */
+    private function doubts(Site $site, string $name, Request $request, string $ticket, array $fields): array
+    {
+        $why = [];
+        if (in_array($request->header('origin'), [null, ''], true)) {
+            $why[] = 'no-origin';
+        }
+        if (!preg_match('/^(\d{1,12})\.([0-9a-f]{32})$/', $ticket, $m)) {
+            $why[] = 'no-ticket';
+        } elseif (!hash_equals(self::ticket($this->salt, $site->key, $name, (int) $m[1]), $ticket)) {
+            $why[] = 'bad-ticket';
+        } elseif ($this->db->now() - (int) $m[1] < self::MIN_SECONDS) {
+            $why[] = 'fast';
+        } elseif ($this->db->now() - (int) $m[1] > self::TICKET_DAYS * 86400) {
+            $why[] = 'old-ticket';
+        }
+        $text = implode("\n", array_filter($fields, 'is_string'));
+        if (preg_match('~\b(t\.me|telegra\.ph|bit\.ly|tinyurl\.com|goo\.gl|cutt\.ly|clck\.ru)/~i', $text)
+            || preg_match_all('~https?://|www\.~i', $text) >= 3) {
+            $why[] = 'links';
+        }
+        return $why;
     }
 
     /** A form is sent from the site's own pages: Origin, else Referer, names one of its domains when a browser sends it. */

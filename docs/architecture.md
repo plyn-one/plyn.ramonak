@@ -96,7 +96,7 @@ operations serve agents, a later administration interface and an API; none of th
 
 First slice: `site.status`, `content.list`, `content.read`, `content.save` (a new version), `publication.publish`,
 `publication.rollback`, `review.add`, `route.set`, `redirect.set`, `redirect.import`, `redirect.delete`, `content.delete`, `media.add`, `translation.request`,
-`form.list`, `form.delete`, `cache.purge`, `job.list`.
+`form.list`, `form.delete`, `form.release`, `cache.purge`, `job.list`.
 
 Forms: a site declares its forms in `site.json` under `forms` (fields with type, limit and label per language, the
 addresses to notify, a trap field for robots). A form posts to `/_ramonak/form/<name>` from the site's own pages; the entry
@@ -104,6 +104,11 @@ is checked, kept in `form_entry` and mailed by the job `form.notify` through the
 `shared/config.php`: the host's sendmail or a mail server), and the visitor returns to the page with `#<name>-sent` or
 `#<name>-error`, so built pages stay the same for everyone. A form's `keep_days` bounds how long its entries are kept: `jobs:run`
 deletes older ones.
+A robot is told it succeeded in any case. One that fills the trap leaves nothing; one that does not is held: its entry is
+kept with the reasons (`held`) and not mailed when the request names no Origin, brings no ticket of when its page opened
+(the engine's `/_ramonak/forms.js`, added to every page with such a form, asks `?ticket` as the page opens), comes sooner
+than three seconds after it, or carries links of advertising. Held entries are read with `form.list` `held` and mailed,
+when a person finds them real, with `form.release`.
 
 Every operation that changes something writes an `event` in the same transaction.
 

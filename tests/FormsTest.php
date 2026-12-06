@@ -29,7 +29,7 @@ final class FormsTest extends TestCase
         $this->dir = sys_get_temp_dir() . '/ramonak-forms-' . bin2hex(random_bytes(4));
         mkdir($this->dir . '/var', 0777, true);
         $this->k = new Kernel(new Config(['database' => ['dsn' => 'sqlite:' . $this->dir . '/db.sqlite'], 'var_dir' => $this->dir . '/var',
-            'sites_dir' => dirname(__DIR__) . '/examples/sites', 'cache_dir' => $this->dir . '/public/_cache', 'experimental' => false]));
+            'sites_dir' => dirname(__DIR__) . '/examples/sites', 'cache_dir' => $this->dir . '/public/_cache', 'experimental' => false, 'forms_salt' => 'test-salt']));
         $this->k->migrate();
         $this->site = $this->k->sites->sync('example');
         $test = $this;
@@ -57,7 +57,8 @@ final class FormsTest extends TestCase
 
     private function valid(array $over = []): array
     {
-        return $over + ['_back' => '/en/contacts', 'name' => '  Anna  ', 'contact' => 'anna@example.org', 'message' => "Line one\r\nLine two", 'consent' => 'on', 'website' => ''];
+        return $over + ['_back' => '/en/contacts', 'name' => '  Anna  ', 'contact' => 'anna@example.org', 'message' => "Line one\r\nLine two", 'consent' => 'on', 'website' => '',
+            '_ticket' => Forms::ticket('test-salt', 'example', 'contact', $this->k->db->now() - 20)];
     }
 
     private function entries(): array
@@ -192,6 +193,55 @@ final class FormsTest extends TestCase
         $this->assertSame(['example/contact' => 1], Forms::expire($this->k->db, $this->k->sites), 'older than keep_days: gone, mailed or not');
         $this->assertCount(1, $this->entries());
         $this->assertSame([], Forms::expire($this->k->db, $this->k->sites));
+    }
+
+    public function testWhatARobotSendsIsHeldOnTheSiteAndNotMailed(): void
+    {
+        $now = $this->k->db->now();
+        $cases = [
+            'no-origin' => [$this->valid(), ['referer' => 'https://example.test/en/contacts']],
+            'no-ticket' => [$this->valid(['_ticket' => '']), ['origin' => 'https://example.test']],
+            'bad-ticket' => [$this->valid(['_ticket' => ($now - 20) . '.' . str_repeat('a', 32)]), ['origin' => 'https://example.test']],
+            'fast' => [$this->valid(['_ticket' => Forms::ticket('test-salt', 'example', 'contact', $now - 1)]), ['origin' => 'https://example.test']],
+            'old-ticket' => [$this->valid(['_ticket' => Forms::ticket('test-salt', 'example', 'contact', $now - 8 * 86400)]), ['origin' => 'https://example.test']],
+            'links' => [$this->valid(['message' => 'Join https://t.me/somewhere now']), ['origin' => 'https://example.test']],
+        ];
+        $client = 1;
+        foreach ($cases as $why => [$data, $headers]) {
+            $r = $this->post($data, headers: $headers, client: '192.0.2.' . $client++);
+            $this->assertSame('https://example.test/en/contacts#contact-sent', $r->headers['Location'], $why . ': the robot learns nothing');
+            $this->assertSame($why, $this->entries()[0]['held'], $why);
+        }
+        $this->k->queue->run($this->k->jobHandlers());
+        $this->assertSame([], $this->sent, 'nothing held is mailed');
+        $this->assertCount(6, $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.list', ['held' => true])['entries']);
+
+        $this->post($this->valid(), client: '198.51.100.1');
+        $this->k->queue->run($this->k->jobHandlers());
+        $this->assertCount(1, $this->sent, 'a person with a ticket of 20 seconds ago is mailed at once');
+        $this->assertNull($this->entries()[0]['held']);
+
+        $fast = (int) $this->entries()[3]['id'];
+        $done = $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.release', ['entries' => [$fast, 999]]);
+        $this->assertSame([$fast], $done['released']);
+        $this->k->queue->run($this->k->jobHandlers());
+        $this->assertCount(2, $this->sent, 'released, it is mailed as any other');
+    }
+
+    public function testAPageWithAFormAsksForItsTicketAsItOpens(): void
+    {
+        $ticket = $this->k->handle(new Request('GET', 'example.test', '/_ramonak/form/contact', 'ticket'));
+        $this->assertSame('no-store', $ticket->headers['Cache-Control']);
+        $this->assertMatchesRegularExpression('/^\d+\.[0-9a-f]{32}$/', $ticket->body);
+        $script = $this->k->handle(new Request('GET', 'example.test', '/_ramonak/forms.js', ''));
+        $this->assertSame(200, $script->status);
+        $this->assertStringContainsString("'?ticket'", $script->body);
+        $this->assertDoesNotMatchRegularExpression('/innerHTML|insertAdjacentHTML|document\.write|eval\(/', $script->body, 'it runs under Trusted Types');
+        $actor = new Actor('m-1', 'davierany', 'claude');
+        $this->k->operations->run($this->site, $actor, 'content.create', ['item' => 'adapter-demo', 'kind' => 'prastora_demo', 'lang' => 'ru', 'path' => '/adapter-demo']);
+        $this->k->operations->run($this->site, $actor, 'content.save', ['item' => 'adapter-demo', 'lang' => 'ru', 'fields' => ['title' => 'Adapter', 'description' => 'Contact form'], 'publish' => true]);
+        $page = $this->k->handle(new Request('GET', 'example.test', '/adapter-demo', ''))->body;
+        $this->assertMatchesRegularExpression('~<script src="/_ramonak/forms\.js\?v=[0-9a-f]{10}" defer></script>\n</body>~', $page);
     }
 
     public function testALetterCannotCarryHeadersOfItsOwn(): void
