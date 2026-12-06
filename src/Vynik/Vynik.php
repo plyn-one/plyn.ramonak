@@ -57,7 +57,7 @@ final class Vynik
     public function klucnik(Site $site): ?string
     {
         $url = $this->config['sites'][$site->key] ?? $this->config['klucnik'] ?? null;
-        return is_string($url) && preg_match('~^https://[a-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/-]*)?$~D', $url) ? rtrim($url, '/') : null;
+        return is_string($url) && preg_match('#^https://[a-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/-]*)?$#D', $url) ? rtrim($url, '/') : null;
     }
 
     public function sessions(): Sessions
