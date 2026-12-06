@@ -174,7 +174,7 @@ final class StatsTest extends TestCase
         file_put_contents($this->dir . '/logs/access-old.log', $this->line($this->t0 - 86400, '/', '198.51.0.0', self::CHROME, $lang));
         touch($this->dir . '/logs/access-old.log', time() - 86400);
         $this->write($this->line($this->t0, '/', '198.51.0.0', self::CHROME, $lang));
-        $this->assertSame(['requests' => 2, 'visits' => 2], array_intersect_key($this->k->collectStats(), ['requests' => 0, 'visits' => 0]));
+        $this->assertSame(['visits' => 2, 'requests' => 2], array_intersect_key($this->k->collectStats(), ['visits' => 0, 'requests' => 0]));
     }
 
     public function testReportsCheckTheirInput(): void
