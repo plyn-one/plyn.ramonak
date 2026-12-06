@@ -280,6 +280,11 @@ final class Kernel
             if (!$request->https && $this->config->get('force_https', true)) {
                 return Response::redirect('https://' . $request->host . $request->path);
             }
+            // the site's own icons, which a browser asks for by itself and must not be answered with a login page
+            if (in_array($request->path, Icons::PATHS, true)
+                && ($icon = (new Icons((string) $this->config->require('var_dir')))->serve($statsOf, $request->path)) !== null) {
+                return $icon;
+            }
             return $this->vynik()->handle($request, $statsOf);
         }
         $site = $this->sites->byHost($request->host);

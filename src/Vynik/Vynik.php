@@ -75,6 +75,9 @@ final class Vynik
         if ($request->path === '/_vynik/enter') {
             return $this->enter($request, $site, $words);
         }
+        if ($request->path === '/robots.txt') {
+            return $this->headers(Response::text("User-agent: *\nDisallow: /\n"));
+        }
         $token = self::cookie($request, self::COOKIE);
         $session = $token === null ? null : $this->sessions->find($site, $token);
         if ($request->path === '/_vynik/leave' && $request->method === 'POST') {
@@ -137,7 +140,10 @@ final class Vynik
     private function login(Request $request, Site $site, Words $words, string $error = '', int $status = 200): Response
     {
         $klucnik = $this->klucnik($site);
-        $state = bin2hex(random_bytes(16));
+        // the state the browser already has is kept: a second answer (another tab, a page asked again) must not change the
+        // state the browser is signing in with
+        $had = (string) self::cookie($request, self::STATE);
+        $state = preg_match('/^[0-9a-f]{32}$/D', $had) ? $had : bin2hex(random_bytes(16));
         $context = ['words' => $words->all(), 'site' => ['name' => $site->name($words->lang === 'ru' ? 'ru' : 'en'), 'domain' => $site->primaryDomain()],
             'error' => $error === '' ? null : $words($error), 'enter' => $klucnik === null ? null
                 : $klucnik . '/vynik/enter?' . http_build_query(['site' => $site->key, 'host' => $request->host, 'state' => $state])];

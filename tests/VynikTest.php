@@ -108,6 +108,11 @@ final class VynikTest extends TestCase
             $this->assertSame(403, $r->status, $why);
             $this->assertNull(self::cookieOf($r, Vynik::COOKIE), $why);
         }
+        // what a browser asks by itself meanwhile, and the login page asked again, keep the state it signs in with
+        $this->assertNotSame('Войти через Ключницу', $this->get('/favicon.ico', '', $cookie)->body);
+        $this->assertNull(self::cookieOf($this->get('/favicon.ico', '', $cookie), Vynik::STATE));
+        $this->assertSame($state, self::cookieOf($this->get('/', '', $cookie), Vynik::STATE));
+        $this->assertSame("User-agent: *\nDisallow: /\n", $this->get('/robots.txt')->body);
         $pass = $this->pass(['state' => $state]);
         $this->assertSame(303, $this->get('/_vynik/enter', 'pass=' . $pass, $cookie)->status);
         $this->assertSame(403, $this->get('/_vynik/enter', 'pass=' . $pass, $cookie)->status, 'taken once');
