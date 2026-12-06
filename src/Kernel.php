@@ -192,7 +192,7 @@ final class Kernel
         $time = time();
         $context = stream_context_create(['http' => ['method' => 'POST', 'timeout' => 20, 'ignore_errors' => true, 'content' => $body,
             'header' => "Content-Type: application/json\r\nX-Ramonak-Time: {$time}\r\nX-Ramonak-Signature: " . Pass::checkSignature($key, $time, $body) . "\r\n"]]);
-        $answer = @file_get_contents($klucnik . '/vynik/check', false, $context);
+        $answer = @file_get_contents($klucnik . '/git/vynik/check', false, $context);
         $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : ($http_response_header ?? null);
         $status = is_array($headers) && is_string($headers[0] ?? null) ? $headers[0] : '';
         $data = is_string($answer) && preg_match('~^HTTP/\S+ 200~', $status) ? json_decode($answer, true) : null;

@@ -204,6 +204,7 @@ final class StatsTest extends TestCase
         $this->assertSame(['ai', 'ChatGPT'], array_values(array_slice(Classify::source('', 'https://chatgpt.com/', $own), 0, 2)));
         $this->assertSame(['website', 'news.example.org', 'news.example.org/a'], array_values(array_slice(Classify::source('', 'https://news.example.org/a?secret=1', $own), 0, 3)));
         $this->assertSame('direct', Classify::source('', 'https://www.example.test/en', $own)['source']);
+        $this->assertSame('direct', Classify::source('', 'https://vynik.example.test/', [...$own, 'vynik.example.test'])['source']);
         $this->assertSame(['campaign', 'Yandex Direct'], array_values(array_slice(Classify::source('yclid=123', 'https://yandex.ru/', $own), 0, 2)));
         $this->assertSame('call [number] or 12-34', Classify::mask('call 48 123 456 789 or 12-34'));
     }

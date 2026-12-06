@@ -235,7 +235,9 @@ final class Collect
         $began = $visit === null;
         if ($visit === null) {
             $day = $this->stats->day($at);
-            $source = Classify::source($query, self::header($r, 'Referer') ?? '', array_keys($site->domains));
+            // the site's own domains, and its statistics (vynik.<domain>), from which its people follow links to its pages
+            $own = array_keys($site->domains);
+            $source = Classify::source($query, self::header($r, 'Referer') ?? '', [...$own, ...array_map(fn ($d) => 'vynik.' . $d, $own)]);
             $agentOf = Classify::agent($agent);
             $id = $this->db->insert('INSERT INTO stat_visit (site_id, client, started_at, ended_at, day, lang, pages, leads, entry_page, last_page, source, source_name, referrer, campaign, country, device, os, browser)
                 VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',

@@ -126,7 +126,7 @@ the server with no script. A person enters with a pass from the owner's Klučnik
 key>`), which lets them in and knows who may see which site: base64url JSON `{v, site, host, member, name, state, exp}` and
 its HMAC with the site's bridge key, alive two minutes and taken once (`Vynik\Pass`). The session that follows has no end
 of its own: it ends when the person leaves, when Klučnik calls `vynik.revoke`, or when the site, asking Klučnik every few
-hours (`POST <klucnik>/vynik/check`), no longer finds the member allowed. `vynik.sessions` lists who is in;
+hours (`POST <klucnik>/git/vynik/check`), no longer finds the member allowed. `vynik.sessions` lists who is in;
 `bin/ramonak vynik:pass` gives the installation's administrator a pass of their own.
 
 Every operation that changes something writes an `event` in the same transaction.

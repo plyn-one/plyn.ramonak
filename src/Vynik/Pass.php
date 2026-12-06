@@ -10,7 +10,7 @@ namespace Ramonak\Vynik;
  * It lives two minutes at most and is taken once. state is what the site's login page gave Klučnik, so a pass is taken
  * only by the browser that asked for it; a pass without state (bin/ramonak vynik:pass) is taken by any browser.
  * Klučnik answers the site's own question whether members may still enter (Sessions::recheck) with the same key:
- * POST <klucnik>/vynik/check, JSON {site, members}, headers X-Ramonak-Time and X-Ramonak-Signature, the hex HMAC-SHA256
+ * POST <klucnik>/git/vynik/check (the door Klučnik's Access lets through), JSON {site, members}, headers X-Ramonak-Time and X-Ramonak-Signature, the hex HMAC-SHA256
  * of "ramonak-vynik-check-v1\n{time}\n{hex SHA-256 of the body}"; it answers {allowed: [members]}.
  */
 final class Pass
