@@ -147,8 +147,13 @@ final class Stats
         }
     }
 
+    public function zone(): \DateTimeZone
+    {
+        return $this->zone;
+    }
+
     /** @return array{0:string,1:string} the days of a report, from and to, the last 30 by default */
-    private function period(array $input): array
+    public function period(array $input): array
     {
         $to = (string) ($input['to'] ?? $this->day($this->db->now()));
         $from = (string) ($input['from'] ?? (new \DateTimeImmutable($to))->modify('-29 days')->format('Y-m-d'));

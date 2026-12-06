@@ -1,0 +1,25 @@
+{% extends 'layout.twig' %}
+{% block title %}{{ words.overview }}{% endblock %}
+{% block main %}
+<h1>{{ words.overview }}</h1>
+<dl class="totals">
+  {% for t in totals %}<div><dt>{{ t.title }}</dt><dd>{{ t.value }}</dd></div>{% endfor %}
+</dl>
+<section>
+  <h2>{{ words.by_day }}</h2>
+  {{ chart_days|raw }}
+</section>
+<section>
+  <h2>{{ words.last_24 }}</h2>
+  {{ chart_hours|raw }}
+</section>
+<div class="tops">
+  {% for top in tops %}
+  <section>
+    <h2><a href="{{ top.href }}">{{ top.title }}</a></h2>
+    {% include 'table.twig' with {rows: top.rows, full: false} %}
+    <p class="more"><a href="{{ top.href }}">{{ words.more }} →</a></p>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

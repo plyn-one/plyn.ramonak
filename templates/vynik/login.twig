@@ -1,0 +1,14 @@
+{% extends 'layout.twig' %}
+{% block account %}{% endblock %}
+{% block body %}
+<main class="alone">
+  <h1>{{ words.title }}: {{ site.name }}</h1>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <p>{{ words.enter_why }}</p>
+  {% if enter %}
+  <p><a class="button" href="{{ enter }}">{{ words.enter }}</a></p>
+  {% else %}
+  <p>{{ words.no_klucnik }}</p>
+  {% endif %}
+</main>
+{% endblock %}

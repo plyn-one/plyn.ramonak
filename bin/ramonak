@@ -12,6 +12,8 @@ declare(strict_types=1);
 //   op <site> <operation> [json|-] run one operation as the installation's administrator (actor cli); - reads the json from stdin
 //   media:add <site> <file>...    each file into the media library (an image as AVIF), with alt from --alt='{"ru": "..."}'
 //   stats:collect                 takes the new lines of the access log into the statistics, as jobs:run does
+//   vynik:pass <site> <member> [name]  a one-time address to enter vynik.<domain of the site>, alive two minutes, as
+//                                 Klučnik gives one; for the installation's administrator
 //   search:sync [limit]           bring the search of the sites that declare it up to their publications (jobs:run does too)
 //   search:embed [limit]          give the documents of the search their meaning by the model of search_embeddings (jobs:run does too)
 //   cache:purge [site]            remove a site's built pages, or every site's
@@ -60,6 +62,12 @@ try {
             if (($stats = $kernel->collectStats()) !== null) {
                 $result['stats'] = $stats;
             }
+            // once an hour, Klučnik is asked again who may still see the statistics of the sites (vynik)
+            $asked = $config->require('var_dir') . '/vynik-rechecked';
+            if (!is_file($asked) || filemtime($asked) < time() - 3600) {
+                touch($asked);
+                $result['vynik'] = $kernel->recheckVynik();
+            }
             // then the meaning of what changed, a portion each run
             if ($kernel->search->meaning !== null) {
                 $result['meaning'] = $kernel->search->meaning->embed(40);
@@ -100,6 +108,18 @@ try {
         case 'stats:collect':
             // what jobs:run does for the statistics, alone
             $out($kernel->collectStats() ?? ['collected' => false, 'why' => 'no stats log in the configuration, or a run in progress']);
+            break;
+        case 'vynik:pass':
+            $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('vynik:pass <site> <member> [name]: no such site');
+            $member = (string) ($args[2] ?? '') ?: throw new InvalidArgumentException('vynik:pass <site> <member> [name]');
+            $key = (string) (((array) $config->get('bridge', []))[$site->key] ?? '');
+            if (strlen($key) < 32) {
+                throw new InvalidArgumentException('vynik:pass: the site has no bridge key in the configuration');
+            }
+            $host = 'vynik.' . $site->primaryDomain();
+            $pass = Ramonak\Vynik\Pass::make($key, ['site' => $site->key, 'host' => $host, 'member' => $member, 'name' => (string) ($args[3] ?? ''),
+                'exp' => time() + Ramonak\Vynik\Pass::LIFETIME]);
+            $out(['url' => 'https://' . $host . '/_vynik/enter?pass=' . $pass, 'alive_seconds' => Ramonak\Vynik\Pass::LIFETIME]);
             break;
         case 'search:sync':
             // all at once, or one portion of [limit] documents

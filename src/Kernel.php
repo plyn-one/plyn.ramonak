@@ -35,6 +35,8 @@ use Ramonak\Search\Meaning;
 use Ramonak\Search\Mcp;
 use Ramonak\Stats\Collect;
 use Ramonak\Stats\Stats;
+use Ramonak\Vynik\Pass;
+use Ramonak\Vynik\Vynik;
 
 /**
  * The kernel: reads the installation's configuration, composes the parts, and answers one request. A published page it
@@ -64,6 +66,7 @@ final class Kernel
     /** @var (\Closure(string):?string)|null a stand-in for fetching a URL (covers of videos), for tests */
     public ?\Closure $fetch = null;
     private ?Renderer $renderer = null;
+    private ?Vynik $vynik = null;
     private ?Translator $translator;
     /** @var (callable(array):string)|null a stand-in for the IndexNow job, for tests */
     public $indexNow = null;
@@ -153,6 +156,49 @@ final class Kernel
         }
     }
 
+    /** The statistics' own pages, vynik.<domain of a site> (config vynik, the sites' bridge keys). */
+    public function vynik(): Vynik
+    {
+        return $this->vynik ??= new Vynik($this->db, $this->stats, (array) $this->config->get('bridge', []), (array) $this->config->get('vynik', []),
+            dirname(__DIR__) . '/templates/vynik');
+    }
+
+    /**
+     * Asks each site's Klučnik again which members of its open vynik sessions may still enter (Sessions::recheck), and
+     * ends the sessions of those it no longer allows.
+     * @param (callable(string, list<string>):?list<string>)|null $ask a stand-in for Klučnik (site key, members), for tests
+     * @return array<string,array<string,mixed>> per site
+     */
+    public function recheckVynik(?callable $ask = null): array
+    {
+        $done = [];
+        foreach ($this->sites->keys() as $key) {
+            $site = $this->sites->byKey($key);
+            $klucnik = $site === null ? null : $this->vynik()->klucnik($site);
+            $bridgeKey = (string) (((array) $this->config->get('bridge', []))[$key] ?? '');
+            if ($site === null || $klucnik === null || strlen($bridgeKey) < 32) {
+                continue;
+            }
+            $done[$key] = $this->vynik()->sessions()->recheck($site, fn (array $members): ?array => $ask !== null ? $ask($key, $members)
+                : self::askKlucnik($klucnik, $bridgeKey, $key, $members));
+        }
+        return $done;
+    }
+
+    /** @return list<string>|null the members Klučnik still lets into the site's statistics, or null when it gave no answer */
+    private static function askKlucnik(string $klucnik, string $key, string $site, array $members): ?array
+    {
+        $body = (string) json_encode(['site' => $site, 'members' => $members], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $time = time();
+        $context = stream_context_create(['http' => ['method' => 'POST', 'timeout' => 20, 'ignore_errors' => true, 'content' => $body,
+            'header' => "Content-Type: application/json\r\nX-Ramonak-Time: {$time}\r\nX-Ramonak-Signature: " . Pass::checkSignature($key, $time, $body) . "\r\n"]]);
+        $answer = @file_get_contents($klucnik . '/vynik/check', false, $context);
+        $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : ($http_response_header ?? null);
+        $status = is_array($headers) && is_string($headers[0] ?? null) ? $headers[0] : '';
+        $data = is_string($answer) && preg_match('~^HTTP/\S+ 200~', $status) ? json_decode($answer, true) : null;
+        return is_array($data) && is_array($data['allowed'] ?? null) ? array_values(array_filter($data['allowed'], 'is_string')) : null;
+    }
+
     public function migrate(): array
     {
         return (new Migrator($this->db, dirname(__DIR__) . '/migrations'))->migrate();
@@ -217,7 +263,8 @@ final class Kernel
             $response->headers['X-Robots-Tag'] = 'noindex, nofollow';
         }
         foreach ($this->config->securityHeaders() as $name => $value) {
-            $response->headers[$name] = $value;
+            // an answer that set one of them itself (vynik: no referrer at all) keeps its own
+            $response->headers[$name] ??= $value;
         }
         // the same policy the web server gives the site's built pages (Htaccess)
         $site = $this->sites->byHost($request->host);
@@ -229,6 +276,12 @@ final class Kernel
 
     private function respond(Request $request): Response
     {
+        if (($statsOf = Vynik::siteOf($this->sites, $request->host)) !== null) {
+            if (!$request->https && $this->config->get('force_https', true)) {
+                return Response::redirect('https://' . $request->host . $request->path);
+            }
+            return $this->vynik()->handle($request, $statsOf);
+        }
         $site = $this->sites->byHost($request->host);
         if ($site === null) {
             return Response::text('No site at this address', 404);
@@ -309,8 +362,10 @@ final class Kernel
         $status = (int) $route['status'];
         if ($status === 301 || $status === 302) {
             // a redirect is followed at once, also from another form of its address (/old/ as /old): one hop, not two
+            // with the query of the request, unless the target has its own: the tags of a campaign reach the page counted
             $target = (string) $route['target'];
-            return Response::redirect(str_starts_with($target, '/') ? $site->url($target) : $target, $status);
+            $location = str_starts_with($target, '/') ? $site->url($target) : $target;
+            return Response::redirect($location . ($request->query !== '' && !str_contains($location, '?') ? '?' . $request->query : ''), $status);
         }
         if ($path !== $request->path) {
             // one form of every address: /a/ and /a//b lead to /a and /a/b

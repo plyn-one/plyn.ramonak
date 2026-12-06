@@ -52,6 +52,8 @@ final class Operations
         'stats.summary' => ['supracoŭnik', 'statsSummary', false],
         'stats.breakdown' => ['supracoŭnik', 'statsBreakdown', false],
         'stats.visits' => ['supracoŭnik', 'statsVisits', false],
+        'vynik.sessions' => ['administratar', 'vynikSessions', false],
+        'vynik.revoke' => ['administratar', 'vynikRevoke', true],
     ];
 
     /** the statistics, which forms released, discarded or deleted change */
@@ -632,6 +634,22 @@ final class Operations
     private function statsVisits(Site $site, Actor $actor, array $input): array
     {
         return $this->stats()->visits($site, $input);
+    }
+
+    /** Who has entered the site's statistics (vynik) and is in now: members, names, when they came, were last seen and asked about. */
+    private function vynikSessions(Site $site, Actor $actor, array $input): array
+    {
+        return ['sessions' => (new \Ramonak\Vynik\Sessions($this->db))->list($site)];
+    }
+
+    /** Klučnik no longer lets a member into the site's statistics: every session of theirs on the site ends now. */
+    private function vynikRevoke(Site $site, Actor $actor, array $input): array
+    {
+        $member = self::need($input, 'member');
+        if (!is_string($member)) {
+            throw new OperationError('input_invalid', 'member is the identifier Klučnik gave the person');
+        }
+        return ['member' => $member, 'revoked' => (new \Ramonak\Vynik\Sessions($this->db))->revoke($site, $member)];
     }
 
     private function stats(): \Ramonak\Stats\Stats

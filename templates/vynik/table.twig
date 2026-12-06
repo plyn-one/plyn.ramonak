@@ -1,0 +1,24 @@
+{# rows of a report: value, share of visits, visits, pages, leads, bounces, average time; full adds the last three #}
+{% if rows is empty %}
+<p class="empty">{{ words.nothing }}</p>
+{% else %}
+<table>
+  <thead><tr>
+    <th scope="col">{{ words.value }}</th><th scope="col" class="n">{{ words.visits }}</th><th scope="col" class="n">{{ words.pages }}</th>
+    <th scope="col" class="n">{{ words.leads }}</th>
+    {% if full %}<th scope="col" class="n">{{ words.bounce_rate }}</th><th scope="col" class="n">{{ words.average }}</th>{% endif %}
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <th scope="row">
+        {% if r.link %}<a href="{{ r.link }}" rel="noopener noreferrer" target="_blank">{{ r.value }}</a>{% else %}{{ r.value }}{% endif %}
+        <meter min="0" max="1" value="{{ r.share }}" title="{{ words.of_visits }}"></meter>
+      </th>
+      <td class="n">{{ r.visits }}</td><td class="n">{{ r.pages }}</td><td class="n">{{ r.leads }}</td>
+      {% if full %}<td class="n">{{ r.bounce_rate }}</td><td class="n">{{ r.average }}</td>{% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

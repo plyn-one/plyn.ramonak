@@ -1,0 +1,6 @@
+{% extends 'layout.twig' %}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}
+<h1>{{ title }}</h1>
+{% include 'table.twig' with {rows: rows, full: true} %}
+{% endblock %}

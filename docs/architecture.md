@@ -121,6 +121,14 @@ and holds no doubt of it: `form.release` makes a held one a lead on the day it w
 (`stat_visit`, `stat_hit`) are kept `keep_days`; their sums per day by page, source, country, device and the rest
 (`stat_day`) for good. `stats.summary`, `stats.breakdown` and `stats.visits` read them.
 
+vynik: the same statistics as pages for people at `vynik.<domain of a site>` (`src/Vynik`, `templates/vynik`), drawn on
+the server with no script. A person enters with a pass from the owner's Klučnik (config `vynik`: `klucnik`, or `sites.<site
+key>`), which lets them in and knows who may see which site: base64url JSON `{v, site, host, member, name, state, exp}` and
+its HMAC with the site's bridge key, alive two minutes and taken once (`Vynik\Pass`). The session that follows has no end
+of its own: it ends when the person leaves, when Klučnik calls `vynik.revoke`, or when the site, asking Klučnik every few
+hours (`POST <klucnik>/vynik/check`), no longer finds the member allowed. `vynik.sessions` lists who is in;
+`bin/ramonak vynik:pass` gives the installation's administrator a pass of their own.
+
 Every operation that changes something writes an `event` in the same transaction.
 
 ## 6. Agents and people: through Klučnik

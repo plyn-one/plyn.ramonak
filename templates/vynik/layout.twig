@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="{{ words.title == 'Статистика' ? 'ru' : 'en' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}{{ words.title }}{% endblock %} · {{ site.domain }}</title>
+<link rel="stylesheet" href="/_vynik/vynik.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">{{ words.title }} · <span>{{ site.domain }}</span></a>
+  {% block account %}
+  <form method="post" action="/_vynik/leave"><button type="submit" class="quiet">{{ words.leave }}</button></form>
+  {% endblock %}
+</header>
+{% block body %}
+<div class="frame">
+  <nav class="menu" aria-label="{{ words.title }}">
+    {% for m in menu %}<a href="{{ m.href }}"{% if m.here %} aria-current="page"{% endif %}>{{ m.title }}</a>{% endfor %}
+  </nav>
+  <main>
+    <div class="period">
+      <span class="shown">{{ words.period }}: {{ period.shown }}</span>
+      <span class="choices">{% for p in periods %}<a href="{{ p.href }}"{% if p.here %} aria-current="true"{% endif %}>{{ p.title }}</a>{% endfor %}</span>
+      <form method="get" action="{{ period.here }}" class="range">
+        <label>{{ words.from }} <input type="date" name="from" value="{{ period.from }}"></label>
+        <label>{{ words.to }} <input type="date" name="to" value="{{ period.to }}"></label>
+        <button type="submit">{{ words.show }}</button>
+      </form>
+    </div>
+    {% block main %}{% endblock %}
+  </main>
+</div>
+{% endblock %}
+</body>
+</html>

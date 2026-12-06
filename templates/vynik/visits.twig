@@ -1,0 +1,32 @@
+{% extends 'layout.twig' %}
+{% block title %}{{ words.journal }}{% endblock %}
+{% block main %}
+<h1>{{ words.journal }}</h1>
+{% if visits is empty %}
+<p class="empty">{{ words.nothing }}</p>
+{% else %}
+<ol class="visits">
+  {% for v in visits %}
+  <li>
+    <details>
+      <summary>
+        <span class="when">{{ v.when }}</span>
+        <span class="who">{{ v.country }} {{ v.device }}</span>
+        <span class="from">{{ v.source }}{% if v.campaign %} · {{ v.campaign }}{% endif %}</span>
+        <span class="count">{{ v.pages }} · {{ v.duration }}{% if v.leads > 0 %} · <strong>{{ words.lead }}</strong>{% endif %}</span>
+      </summary>
+      <div class="inside">
+        {% if v.referrer %}<p class="ref">{{ v.referrer }}</p>{% endif %}
+        <ol class="requests">
+          {% for r in v.requests %}
+          <li><span class="at">{{ r.at }}</span> <a href="{{ r.link }}" rel="noopener noreferrer" target="_blank">{{ r.path }}</a>{% if r.note %} <em>{{ r.note }}</em>{% endif %}</li>
+          {% endfor %}
+        </ol>
+      </div>
+    </details>
+  </li>
+  {% endfor %}
+</ol>
+{% if more %}<p class="more"><a href="{{ more }}">{{ words.earlier }} →</a></p>{% endif %}
+{% endif %}
+{% endblock %}
