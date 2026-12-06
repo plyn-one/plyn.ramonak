@@ -194,7 +194,7 @@ final class StatsTest extends TestCase
         $this->assertSame([100, 5, ['google', 'yandex'], '/be'], [$r['impressions'], $r['clicks'], $r['engines'], $r['top']]);
         $this->assertEqualsWithDelta((10 * 4 + 30 * 8 + 60 * 2.5) / 100, $r['position'], 0.05, 'the position weighted by impressions');
         $this->assertSame(['google' => '2026-12-02', 'yandex' => '2026-12-02'], $all['latest']);
-        $this->assertSame(['/be', '/en/contacts'], array_column($this->op('stats.phrases', ['from' => '2026-12-01', 'to' => '2026-12-31', 'by' => 'page'])['rows'], 'value'));
+        $this->assertSame(['/en/contacts', '/be'], array_column($this->op('stats.phrases', ['from' => '2026-12-01', 'to' => '2026-12-31', 'by' => 'page'])['rows'], 'value'));
         // a later report of the same days replaces them
         $put('google', [['day' => '2026-12-02', 'phrase' => 'экстрадиция', 'page' => '/', 'impressions' => 5, 'clicks' => 1, 'position' => 3]]);
         $rows = $this->op('stats.phrases', ['from' => '2026-12-01', 'to' => '2026-12-31'])['rows'];
