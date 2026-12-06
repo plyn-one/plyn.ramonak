@@ -96,6 +96,8 @@ kola = "usie"
 "file:src/Media/AvifCodec.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Media/Images.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Media/Icons.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Media/Social.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/SocialTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/IconsTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/MediaTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Media/Layout.php" = { faza = "ściah", rola = "prajava" }

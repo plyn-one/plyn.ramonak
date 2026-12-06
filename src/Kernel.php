@@ -21,6 +21,7 @@ use Ramonak\Media\AvifCodec;
 use Ramonak\Media\Codec;
 use Ramonak\Media\Icons;
 use Ramonak\Media\Images;
+use Ramonak\Media\Social;
 use Ramonak\Media\Videos;
 use Ramonak\Operation\Operations;
 use Ramonak\Render\NotFound;
@@ -253,7 +254,13 @@ final class Kernel
         return $this->renderer ??= new Renderer($this->db, $this->publication, $this->routes, (string) $this->config->require('var_dir'),
             $this->config->experimental(), (bool) $this->config->get('template_auto_reload', false), null, $this->images, $this->videos,
             // the document root, where a page's Prastora core lies: public_dir, else the folder of the built pages' cache_dir
-            new \Ramonak\Render\FirstPaint((string) $this->config->get('public_dir', dirname((string) $this->config->require('cache_dir')))), $this->csp);
+            new \Ramonak\Render\FirstPaint((string) $this->config->get('public_dir', dirname((string) $this->config->require('cache_dir')))), $this->csp, $this->social());
+    }
+
+    /** The pictures social networks show with a link to a page. */
+    private function social(): Social
+    {
+        return new Social((string) $this->config->get('public_dir', dirname((string) $this->config->require('cache_dir'))), (string) $this->config->require('var_dir'));
     }
 
     public function handle(Request $request): Response
@@ -326,6 +333,9 @@ final class Kernel
             && ($icon = (new Icons((string) $this->config->require('var_dir')))->serve($site, $request->path)) !== null) {
             // the site's icons, made from the one SVG its site.json names: browsers and crawlers ask for /favicon.ico unbidden
             return $icon;
+        }
+        if (str_starts_with($request->path, Social::PREFIX)) {
+            return $this->social()->serve($request->path) ?? Response::text('No such image', 404);
         }
         if ($request->path === '/opensearch.xml' && Index::declared($site) !== null) {
             return Response::text($this->openSearch($site), 200, 'application/opensearchdescription+xml');

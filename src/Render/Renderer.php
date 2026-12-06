@@ -37,6 +37,7 @@ final class Renderer
         private ?\Ramonak\Media\Videos $videos = null,
         private ?FirstPaint $firstPaint = null,
         private ?\Ramonak\Csp $csp = null,
+        private ?\Ramonak\Media\Social $social = null,
     ) {
         $this->indexing ??= new Indexing($db);
     }
@@ -215,13 +216,14 @@ final class Renderer
         if (($fields['seo_title'] ?? null) === null && $path !== '/' && !str_contains($title, $site->name($lang))) {
             $title .= ' | ' . $site->name($lang);
         }
+        $picture = $this->social?->of($site, $fields);
         return ['title' => $title, 'description' => (string) ($fields['description'] ?? ''), 'canonical' => $site->url($path),
             'alternates' => count($alternates) > 1 ? $alternates : [],
             // x-default: the root that chooses a language, where every language has its prefix; otherwise the default language
             'x_default' => count($alternates) > 1 ? ($site->prefixedOnly() && $path === $this->routes->homePath($site, $lang) ? $site->url('/') : ($default ?? $alternates[0]['url'])) : null,
             'indexable' => $site->indexable && !$this->experimental && $open, 'locale' => $lang,
             'og_type' => is_string($site->declaration['kinds'][$kind]['schema'] ?? null) ? 'article' : 'website', 'site_name' => $site->name($lang),
-            'image' => !empty($fields['image']) ? $site->url('/' . ltrim((string) $fields['image'], '/')) : (isset($site->declaration['image']) ? $site->url('/' . ltrim((string) $site->declaration['image'], '/')) : null),
+            'image' => $picture['url'] ?? null, 'image_width' => $picture['width'] ?? null, 'image_height' => $picture['height'] ?? null,
             'jsonld' => $this->jsonLd($site, $itemId, $kind, $lang, $path, $fields, $publishedAt, $title)];
     }
 
