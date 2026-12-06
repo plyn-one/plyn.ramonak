@@ -226,6 +226,13 @@ final class FormsTest extends TestCase
         $this->assertSame([$fast], $done['released']);
         $this->k->queue->run($this->k->jobHandlers());
         $this->assertCount(2, $this->sent, 'released, it is mailed as any other');
+
+        $mailed = (int) $this->entries()[0]['id'];
+        $links = (int) $this->entries()[1]['id'];
+        $done = $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.discard', ['entries' => [$links, $mailed, $fast]]);
+        $this->assertSame([$links], $done['discarded'], 'only what is held: neither a mailed entry nor a released one');
+        $this->assertCount(6, $this->entries());
+        $this->assertCount(4, $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.list', ['held' => true])['entries']);
     }
 
     public function testAPageWithAFormAsksForItsTicketAsItOpens(): void

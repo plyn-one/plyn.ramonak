@@ -45,6 +45,7 @@ final class Operations
         'form.list' => ['davierany', 'formList', false],
         'form.delete' => ['davierany', 'formDelete', true],
         'form.release' => ['davierany', 'formRelease', true],
+        'form.discard' => ['davierany', 'formDiscard', true],
         'content.import' => ['davierany', 'contentImport', true],
         'media.add' => ['davierany', 'mediaAdd', true],
         'seo.audit' => ['supracoŭnik', 'seoAudit', false],
@@ -574,6 +575,25 @@ final class Operations
             }
         }
         return ['released' => $released];
+    }
+
+    /**
+     * Held entries a person or an agent found to be spam, removed for good so no one weighs them again; an entry that is
+     * not held (one that was mailed, or released) is never touched, whatever ids are given.
+     */
+    private function formDiscard(Site $site, Actor $actor, array $input): array
+    {
+        $ids = array_values(array_filter(array_map('intval', (array) ($input['entries'] ?? [])), fn ($i) => $i > 0));
+        if ($ids === []) {
+            throw new OperationError('input_invalid', 'form.discard needs entries: a list of held entry ids');
+        }
+        $discarded = [];
+        foreach ($ids as $id) {
+            if ($this->db->exec('DELETE FROM form_entry WHERE site_id = ? AND id = ? AND held IS NOT NULL', [$site->id, $id]) > 0) {
+                $discarded[] = $id;
+            }
+        }
+        return ['discarded' => $discarded];
     }
 
     /** Removes form entries for good, such as spam or what a visitor asked to be erased; the event keeps only their ids. */
