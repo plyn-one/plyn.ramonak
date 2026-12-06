@@ -78,6 +78,32 @@ final class KernelTest extends TestCase
         return $this->op('content.save', ['item' => $key, 'lang' => 'ru', 'fields' => $fields, 'publish' => $publish]);
     }
 
+    public function testATextChangedInSubstanceIsDatedByTheEngineAndATypoIsNot(): void
+    {
+        $body = '<p>' . implode(' ', array_map(fn ($i) => 'слово' . $i, range(1, 60))) . '</p>';
+        $first = $this->page('n', 'news', '/news/n', ['title' => 'Новость', 'date' => '2026-11-01', 'body' => $body]);
+        $this->assertSame('first', $first['updated'], 'a first publication is dated by its date');
+        $save = fn (array $fields, array $more = []) => $this->op('content.save', ['item' => 'n', 'lang' => 'ru', 'fields' => $fields, 'publish' => true] + $more);
+        $read = fn () => $this->op('content.read', ['item' => 'n'])['languages']['ru']['latest']['fields'];
+        $typo = str_replace(['слово7 ', 'слово8 '], ['слова7 ', 'слова8 '], $body);
+        $this->assertSame('unchanged', $save(['title' => 'Новость', 'date' => '2026-11-01', 'body' => $typo])['updated']);
+        $this->assertArrayNotHasKey('updated', $read(), 'two typos date nothing');
+        $this->assertSame('unchanged', $save(['title' => 'Новость', 'date' => '2026-11-01', 'body' => '<div class="x">' . $typo . '</div>'])['updated'], 'markup alone is no news');
+        $more = str_replace('</p>', ' и ещё четыре новых слова</p>', $typo);
+        $this->assertSame('set', $save(['title' => 'Новость', 'date' => '2026-11-01', 'body' => $more])['updated']);
+        $today = $read()['updated'];
+        $this->assertSame(date('Y-m-d'), $today);
+        $this->assertSame('given', $save(['title' => 'Новость', 'date' => '2026-11-01', 'updated' => '2026-11-20', 'body' => $more . '<p>совсем другой абзац текста здесь</p>'])['updated']);
+        $this->assertSame('2026-11-20', $read()['updated'], "the editor's own date is kept");
+        $this->assertSame('set', $save(['title' => 'Новость', 'date' => '2026-11-01', 'updated' => '2026-11-20', 'body' => $more . '<p><img src="/a.webp" alt=""></p>'])['updated'], 'a picture that came is news');
+        $this->assertSame('kept', $save(['title' => 'Новость', 'date' => '2026-11-01', 'updated' => '2026-11-20', 'body' => 'другое'], ['updated' => 'keep'])['updated']);
+        $this->assertSame('2026-11-20', $read()['updated']);
+        $this->assertSame('none', $this->page('p', 'page', '/p', ['title' => 'Страница'])['updated'], 'a kind without the field');
+        $long = str_repeat('а ', 3000);
+        $this->assertFalse(\Ramonak\Operation\Operations::revised(['body' => $long], ['body' => $long . str_repeat('б ', 10)]), 'ten new words in a long text are few');
+        $this->assertTrue(\Ramonak\Operation\Operations::revised(['body' => $long], ['body' => $long . str_repeat('б ', 20)]), '1 in 100 is capped at 20 words');
+    }
+
     public function testPublishedPageIsRenderedWithTheSeoContractAndBuilt(): void
     {
         $this->page('home', 'home', '/', ['title' => 'Бюро', 'description' => 'Адвокаты', 'body' => '<p>Текст</p>']);

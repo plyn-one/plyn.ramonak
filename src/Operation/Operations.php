@@ -185,8 +185,9 @@ final class Operations
         if (!is_array($fields)) {
             throw new OperationError('input_invalid', 'fields is an object');
         }
+        [$fields, $dated] = $this->dated($site, $item, $lang, $fields, (string) ($input['updated'] ?? 'auto'));
         $version = $this->content->save($site, (int) $item['id'], $lang, $fields, $origin, $actor->label());
-        $result = ['item' => $item['item_key'], 'lang' => $lang, 'version' => $version, 'origin' => $origin];
+        $result = ['item' => $item['item_key'], 'lang' => $lang, 'version' => $version, 'origin' => $origin, 'updated' => $dated];
         if (!empty($input['publish'])) {
             if ($actor->rank() < Actor::LEVELS['davierany']) {
                 throw new OperationError('operation_forbidden', 'Publishing needs the level davierany', 403);
@@ -194,6 +195,90 @@ final class Operations
             $result['publication'] = $this->publishVersion($site, $actor, $item, $lang, $version);
         }
         return $result;
+    }
+
+    /**
+     * The field updated of a save, when the item's kind has one: a text changed in substance against the version published in
+     * its language is dated today by the engine, so no editor has to remember it; a typo fixed, a first publication or the
+     * same text again dates nothing. The editor's own date (one that differs from the published one) is kept, and
+     * input updated "keep" leaves the field as given. Imports and machine translations do not come here.
+     * @return array{0: array<string,mixed>, 1: string} the fields, and what was done: set, unchanged, given, kept, first or none
+     */
+    private function dated(Site $site, array $item, string $lang, array $fields, string $mode): array
+    {
+        if (!array_key_exists('updated', (array) ($site->kind((string) $item['kind'])['fields'] ?? []))) {
+            return [$fields, 'none'];
+        }
+        if ($mode === 'keep') {
+            return [$fields, 'kept'];
+        }
+        if ($mode !== 'auto') {
+            throw new OperationError('input_invalid', 'updated is auto (the default) or keep');
+        }
+        $published = $this->db->value('SELECT v.fields FROM publication p JOIN item_version v ON v.id = p.version_id
+            WHERE p.item_id = ? AND p.lang = ? AND p.current = 1', [(int) $item['id'], $lang]);
+        if ($published === null || $published === false) {
+            return [$fields, 'first'];
+        }
+        $before = (array) json_decode((string) $published, true);
+        if (!empty($fields['updated']) && ($fields['updated'] ?? null) !== ($before['updated'] ?? null)) {
+            return [$fields, 'given'];
+        }
+        if (!self::revised($before, $fields)) {
+            return [$fields, 'unchanged'];
+        }
+        $fields['updated'] = date('Y-m-d', $this->db->now());
+        return [$fields, 'set'];
+    }
+
+    /**
+     * Whether a text changed in substance: of the words a reader sees in its fields (markup set aside; the dates and the
+     * title for search engines do not count), at least 4 were added, removed or replaced, and at least 1 in 100 of a long
+     * text, up to 20; or a picture or a video came or went. A typo or two dates nothing.
+     * @param array<string,mixed> $before
+     * @param array<string,mixed> $after
+     */
+    public static function revised(array $before, array $after): bool
+    {
+        $read = function (array $fields): array {
+            $words = [];
+            $media = [];
+            foreach ($fields as $name => $value) {
+                if (in_array($name, ['date', 'updated', 'seo_title'], true)) {
+                    continue;
+                }
+                foreach ((array) $value as $v) {
+                    if (!is_string($v)) {
+                        continue;
+                    }
+                    preg_match_all('~<(?:img|iframe|video|source)\b[^>]*?\bsrc\s*=\s*["\']([^"\']+)~i', $v, $m);
+                    array_push($media, ...$m[1]);
+                    $text = preg_replace(['~<(script|style)\b.*?</\1>~is', '~<[^>]*>~'], ' ', $v) ?? $v;
+                    preg_match_all('~[\p{L}\p{N}]+~u', mb_strtolower(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8')), $w);
+                    foreach ($w[0] as $word) {
+                        $words[$word] = ($words[$word] ?? 0) + 1;
+                    }
+                }
+            }
+            $media = array_values(array_unique($media));
+            sort($media);
+            return [$words, $media];
+        };
+        [$a, $mediaA] = $read($before);
+        [$b, $mediaB] = $read($after);
+        if ($mediaA !== $mediaB) {
+            return true;
+        }
+        $gone = $came = 0;
+        foreach ($a + $b as $word => $_) {
+            $d = ($b[$word] ?? 0) - ($a[$word] ?? 0);
+            if ($d > 0) {
+                $came += $d;
+            } else {
+                $gone -= $d;
+            }
+        }
+        return max($gone, $came) >= max(4, min(20, (int) ceil(array_sum($b) / 100)));
     }
 
     /**

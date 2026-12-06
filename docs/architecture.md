@@ -156,7 +156,11 @@ Structured data (JSON-LD): the organization of the site (site.json `schema.organ
 home pages, and the type a kind declares (`schema`: Article, NewsArticle, BlogPosting) with headline, author, dates and
 publisher. The dates a reader and a search engine see are the material's own: `date`, the date it belongs to (of the
 interview, of the original article, of the post it was in), and `updated`, set only when it was revised in substance and
-shown as such; without it dateModified is `date`. Moving a material between sites or fixing a typo dates nothing. When it
+shown as such; without it dateModified is `date`. The engine sets `updated` itself on `content.save` (when the kind has
+the field): against the version published in that language, at least 4 words a reader sees added, removed or replaced
+(1 in 100 of a long text, up to 20), or a picture or a video that came or went, date it today; the editor's own date and
+input `updated: "keep"` win. Moving a material between sites (imports), a machine translation or fixing a typo dates
+nothing. When it
 reached this server is an internal record of publications, for rollback and for who did what, and only the sitemap's
 lastmod, read by crawlers, follows it. A publication can be scheduled (`publication.publish` with `at`, or
 `publication.schedule`): the job publish runs it within a minute of its time. Every publication, move and removal tells
