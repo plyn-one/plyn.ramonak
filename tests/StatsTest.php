@@ -169,6 +169,30 @@ final class StatsTest extends TestCase
             ['source' => 'search', 'source_name' => 'Yandex']));
     }
 
+    public function testExternalArrivalsAreKeptWithinOneVisit(): void
+    {
+        $t = $this->t0;
+        $lang = ['Accept-Language' => 'en'];
+        $this->write(
+            $this->line($t, '/en', '198.51.0.0', self::CHROME, $lang + ['Referer' => 'https://www.google.com/']),
+            $this->line($t + 20, '/be?ysclid=example123&other=a%2Bb', '198.51.0.0', self::CHROME, $lang + ['Referer' => 'https://ya.ru/']),
+            $this->line($t + 40, '/en/contacts', '198.51.0.0', self::CHROME, $lang + ['Referer' => 'https://www.bing.com/search?q=legal+help']),
+            $this->line($t + 60, '/en', '198.51.0.0', self::CHROME, $lang + ['Referer' => 'https://example.test/en/contacts'])
+        );
+        $this->k->collectStats();
+        $visits = $this->op('stats.visits')['visits'];
+        $this->assertCount(1, $visits);
+        $this->assertSame('Google', $visits[0]['source_name']);
+        $hits = $visits[0]['requests'];
+        $this->assertCount(4, $hits);
+        $this->assertSame(['Google', 'Yandex', 'Bing'], array_map(fn ($h) => $h['acquisition']['source_name'], array_slice($hits, 0, 3)));
+        $this->assertSame('example123', $hits[1]['acquisition']['ysclid']);
+        $this->assertSame('/be?ysclid=example123&other=a%2Bb', $hits[1]['acquisition']['uri']);
+        $this->assertNull($hits[1]['acquisition']['search_phrase']);
+        $this->assertSame('legal help', $hits[2]['acquisition']['search_phrase']);
+        $this->assertArrayNotHasKey('acquisition', $hits[3]);
+    }
+
     public function testARotatedLogIsFinishedBeforeTheNewOne(): void
     {
         $t = $this->t0;

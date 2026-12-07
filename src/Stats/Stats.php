@@ -322,13 +322,14 @@ final class Stats
             . ($before > 0 ? ' AND id < ?' : '') . " ORDER BY id DESC LIMIT {$limit}", [$site->id, $from, $to, ...($before > 0 ? [$before] : [])]);
         $out = [];
         foreach ($visits as $v) {
-            $hits = $this->db->all("SELECT at, kind, path, detail FROM stat_hit WHERE visit_id = ? AND kind <> 'held' ORDER BY at, id", [$v['id']]);
+            $hits = $this->db->all("SELECT at, kind, path, detail, acquisition FROM stat_hit WHERE visit_id = ? AND kind <> 'held' ORDER BY at, id", [$v['id']]);
             $out[] = ['id' => (int) $v['id'], 'started_at' => (int) $v['started_at'], 'ended_at' => (int) $v['ended_at'], 'pages' => (int) $v['pages'],
                 'leads' => (int) $v['leads'], 'lang' => $v['lang'], 'source' => $v['source'], 'source_name' => $v['source_name'], 'referrer' => $v['referrer'],
                 'campaign' => $v['campaign'], 'medium' => $v['medium'], 'term' => $v['term'], 'content' => $v['content'],
                 'country' => $v['country'], 'device' => $v['device'], 'os' => $v['os'], 'browser' => $v['browser'],
                 'acquisition' => json_decode((string) ($v['acquisition'] ?? ''), true) ?: null,
-                'requests' => array_map(fn ($h) => ['at' => (int) $h['at'], 'kind' => $h['kind'], 'path' => $h['path']] + ($h['detail'] !== '' ? ['detail' => $h['detail']] : []), $hits)];
+                'requests' => array_map(fn ($h) => ['at' => (int) $h['at'], 'kind' => $h['kind'], 'path' => $h['path']] + ($h['detail'] !== '' ? ['detail' => $h['detail']] : [])
+                    + ($h['acquisition'] !== null ? ['acquisition' => json_decode((string) $h['acquisition'], true)] : []), $hits)];
         }
         return ['visits' => $out, 'more' => count($visits) === $limit ? ['before' => (int) end($visits)['id']] : null];
     }
