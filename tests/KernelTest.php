@@ -339,6 +339,11 @@ final class KernelTest extends TestCase
         $about = $ld('/about');
         $this->assertSame(['Person', 'https://example.test/#anna', 'Анна Петрова', 'https://example.test/about', 'Адвокат', 'https://example.test/assets/anna.webp'],
             [$about[0]['@type'], $about[0]['@id'], $about[0]['name'], $about[0]['url'], $about[0]['jobTitle'], $about[0]['image']], 'the page about a person gives them in full');
+        // the same author and date as meta tags, for services that read no JSON-LD; a page that names none carries none
+        $one = $this->get('/news/one')->body;
+        $this->assertStringContainsString('<meta name="author" content="Анна Петрова">', $one);
+        $this->assertStringContainsString('<meta property="article:published_time" content="2021-05-14">', $one);
+        $this->assertDoesNotMatchRegularExpression('/name="author"|article:/', $this->get('/about')->body);
         $author = $ld('/news/one')[0]['author'];
         $this->assertSame(['@type' => 'Person', '@id' => 'https://example.test/#anna', 'name' => 'Анна Петрова', 'url' => 'https://example.test/about'], $author,
             'any form of the name is the same person, by one @id');

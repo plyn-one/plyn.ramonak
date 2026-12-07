@@ -224,7 +224,26 @@ final class Renderer
             'indexable' => $site->indexable && !$this->experimental && $open, 'locale' => $lang,
             'og_type' => is_string($site->declaration['kinds'][$kind]['schema'] ?? null) ? 'article' : 'website', 'site_name' => $site->name($lang),
             'image' => $picture['url'] ?? null, 'image_width' => $picture['width'] ?? null, 'image_height' => $picture['height'] ?? null,
-            'jsonld' => $this->jsonLd($site, $itemId, $kind, $lang, $path, $fields, $publishedAt, $title)];
+            'jsonld' => $this->jsonLd($site, $itemId, $kind, $lang, $path, $fields, $publishedAt, $title)] + $this->article($site, $kind, $lang, $fields);
+    }
+
+    /**
+     * The author and dates a material itself names, for the meta tags of services that read no JSON-LD; none for a page that
+     * is no material (a home page) or is about a person.
+     * @return array{author?:string,published?:string,modified?:string}
+     */
+    private function article(Site $site, string $kind, string $lang, array $fields): array
+    {
+        $type = $site->declaration['kinds'][$kind]['schema'] ?? null;
+        if (!is_string($type) || $type === 'Person') {
+            return [];
+        }
+        $given = array_filter(['author' => $fields['author'] ?? null, 'published' => $fields['date'] ?? null, 'modified' => $fields['updated'] ?? null],
+            fn ($v) => is_string($v) && $v !== '');
+        if (isset($given['author']) && ($key = $this->personKey($site, $given['author'])) !== null) {
+            $given['author'] = $this->person($site, $key, $lang, false)['name'];
+        }
+        return $given;
     }
 
     /**
