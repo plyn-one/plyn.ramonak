@@ -94,7 +94,7 @@ final class Classify
     /**
      * Where a visit came from, by the query of its first page and its referrer: a campaign by its tags (utm_*, or the
      * click marks of Google Ads and Yandex Direct), else a search engine, social network, assistant or another site by the
-     * referrer's host, else direct. The referrer is kept as host and path, never its query, which may carry what was typed.
+     * referrer's host, else direct. The stable report dimension stays coarse; Collect keeps the original separately.
      * @return array{source:string,source_name:string,referrer:string,campaign:string}
      */
     public static function source(string $query, string $referrer, array $ownHosts): array
@@ -125,6 +125,28 @@ final class Classify
             }
         }
         return ['source' => 'website', 'source_name' => $host, 'referrer' => $kept, 'campaign' => ''];
+    }
+
+    /** A search phrase actually present in a recognized organic referrer, never inferred from the landing page. */
+    public static function searchPhrase(string $referrer, array $source): ?string
+    {
+        if (($source['source'] ?? '') !== 'search') {
+            return null;
+        }
+        parse_str((string) (parse_url($referrer, PHP_URL_QUERY) ?? ''), $params);
+        $keys = match ($source['source_name'] ?? '') {
+            'Yandex', 'Rambler' => ['text', 'query'],
+            'Yahoo' => ['p'],
+            'Baidu' => ['wd', 'word'],
+            'Naver' => ['query'],
+            default => ['q', 'query'],
+        };
+        foreach ($keys as $key) {
+            if (is_string($params[$key] ?? null) && trim($params[$key]) !== '') {
+                return $params[$key];
+            }
+        }
+        return null;
     }
 
     /** A search of the site as kept: no addresses of mail and no long numbers, which may be a person's. */

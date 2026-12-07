@@ -327,6 +327,7 @@ final class Stats
                 'leads' => (int) $v['leads'], 'lang' => $v['lang'], 'source' => $v['source'], 'source_name' => $v['source_name'], 'referrer' => $v['referrer'],
                 'campaign' => $v['campaign'], 'medium' => $v['medium'], 'term' => $v['term'], 'content' => $v['content'],
                 'country' => $v['country'], 'device' => $v['device'], 'os' => $v['os'], 'browser' => $v['browser'],
+                'acquisition' => json_decode((string) ($v['acquisition'] ?? ''), true) ?: null,
                 'requests' => array_map(fn ($h) => ['at' => (int) $h['at'], 'kind' => $h['kind'], 'path' => $h['path']] + ($h['detail'] !== '' ? ['detail' => $h['detail']] : []), $hits)];
         }
         return ['visits' => $out, 'more' => count($visits) === $limit ? ['before' => (int) end($visits)['id']] : null];

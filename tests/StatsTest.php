@@ -153,6 +153,22 @@ final class StatsTest extends TestCase
         $this->assertSame(0, $this->k->collectStats()['requests']);
     }
 
+    public function testAcquisitionKeepsOriginalSignals(): void
+    {
+        $referrer = 'https://www.google.com/search?q=legal+help&unknown=one%2Btwo&unknown=three';
+        $uri = '/en?new_parameter=a%20b&new_parameter=c';
+        $this->write($this->line($this->t0, $uri, '198.51.0.0', self::CHROME,
+            ['Accept-Language' => 'en-US,en;q=0.9', 'Referer' => $referrer]));
+        $this->k->collectStats();
+        $visit = $this->op('stats.visits')['visits'][0];
+        $this->assertSame('google.com', $visit['referrer']);
+        $this->assertSame(['referrer' => $referrer, 'uri' => $uri, 'user_agent' => self::CHROME,
+            'accept_language' => 'en-US,en;q=0.9', 'search_phrase' => 'legal help'], $visit['acquisition']);
+        $this->assertNull(Classify::searchPhrase('https://google.com/', ['source' => 'search', 'source_name' => 'Google']));
+        $this->assertSame('legal help', Classify::searchPhrase('https://yandex.ru/search/?text=legal+help',
+            ['source' => 'search', 'source_name' => 'Yandex']));
+    }
+
     public function testARotatedLogIsFinishedBeforeTheNewOne(): void
     {
         $t = $this->t0;

@@ -238,12 +238,20 @@ final class Collect
             // the site's own domains, and its statistics (vynik.<domain>), from which its people follow links to its pages
             $own = array_keys($site->domains);
             $source = Classify::source($query, self::header($r, 'Referer') ?? '', [...$own, ...array_map(fn ($d) => 'vynik.' . $d, $own)]);
+            // Keep the original acquisition signals apart from the classified source.
+            $acquisition = [
+                'referrer' => self::header($r, 'Referer'),
+                'uri' => (string) ($r['uri'] ?? ''),
+                'user_agent' => $agent,
+                'accept_language' => self::header($r, 'Accept-Language'),
+                'search_phrase' => Classify::searchPhrase(self::header($r, 'Referer') ?? '', $source),
+            ];
             $agentOf = Classify::agent($agent);
-            $id = $this->db->insert('INSERT INTO stat_visit (site_id, client, started_at, ended_at, day, lang, pages, leads, entry_page, last_page, source, source_name, referrer, campaign, country, device, os, browser, medium, term, content)
-                VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            $id = $this->db->insert('INSERT INTO stat_visit (site_id, client, started_at, ended_at, day, lang, pages, leads, entry_page, last_page, source, source_name, referrer, campaign, country, device, os, browser, medium, term, content, acquisition)
+                VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [$site->id, $client, $at, $at, $day, $lang, $page ? $path : '', $page ? $path : '', $source['source'], mb_substr($source['source_name'], 0, 100),
                     mb_substr($source['referrer'], 0, 191), mb_substr($source['campaign'], 0, 191), $this->geo?->country($ip) ?? '', $agentOf['device'], $agentOf['os'], $agentOf['browser'],
-                    mb_substr($source['medium'] ?? '', 0, 100), mb_substr($source['term'] ?? '', 0, 191), mb_substr($source['content'] ?? '', 0, 191)]);
+                    mb_substr($source['medium'] ?? '', 0, 100), mb_substr($source['term'] ?? '', 0, 191), mb_substr($source['content'] ?? '', 0, 191), json_encode($acquisition, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)]);
             $visit = ['id' => $id, 'day' => $day];
         }
         $this->db->insert('INSERT INTO stat_hit (visit_id, at, kind, path, detail, entry_id) VALUES (?, ?, ?, ?, ?, ?)',

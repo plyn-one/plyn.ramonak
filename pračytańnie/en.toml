@@ -148,5 +148,6 @@
 "file:templates/vynik/vynik.css" = "the styles of vynik, light and dark by the reader's system"
 "file:tests/VynikTest.php" = "vynik end to end: the pass, the session until revoked or no longer allowed, the pages, the query kept by a redirect"
 "file:migrations/009-stats-phrases.sql" = "the search phrases the engines report per day and page, and the tags of the ad a visit came from"
+"file:migrations/010-stats-acquisition.sql" = "original acquisition signals of a visit, separate from the source dimensions, retained with the visit"
 "file:templates/vynik/phrases.twig" = "the search phrases of a period, by phrase or by page"
 "file:templates/vynik/phrase-table.twig" = "the rows of the search phrases: clicks, impressions, click rate, position, the page or phrase most shown"
