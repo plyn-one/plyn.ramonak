@@ -104,6 +104,7 @@
 "file:src/Media/Icons.php" = "a site's icons from the one SVG it declares (site.json icon): favicon.ico, the SVG, apple-touch-icon, Android icons and manifest.webmanifest at the root of each host, made with Imagick on first request; the head links them with their version"
 "file:tests/IconsTest.php" = "the icons of the example site: the files and their types, the manifest, the links of a page, none for a site without an icon"
 "file:tests/MediaTest.php" = "the media library end to end with a codec that writes PNG: one file per image, copies on request, the markup of images, the cleaning of the cache"
+"file:tests/AvifCodecTest.php" = "real AVIF encoding where GD supports it: palette images with and without transparency and flat truecolor PNGs, decodable at the requested dimensions"
 "file:migrations/003-video.sql" = "videos of other services shown in pages: their title and the cover kept in the media library"
 "file:src/Media/Videos.php" = "a YouTube iframe in a page becomes a cover and a link, the player (youtube-nocookie.com) put in place only on a click by the site's script; the job video.cover fetches the title and the cover once into the media library"
 "file:tests/VideoTest.php" = "a video of YouTube in a page: no request to YouTube with the page, the cover fetched once, the source in the structured data"

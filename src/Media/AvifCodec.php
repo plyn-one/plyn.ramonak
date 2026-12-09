@@ -23,6 +23,10 @@ final class AvifCodec implements Codec
             throw new OperationError('media_avif_unavailable', 'This host cannot write AVIF (GD without AVIF)', 503);
         }
         $gd = extension_loaded('imagick') ? $this->throughImagick($data, $maxWidth, $maxSide) : $this->throughGd($data, $maxWidth, $maxSide);
+        // GD's AVIF encoder needs truecolor; even Imagick can return a palette PNG for a truecolor source.
+        if (!imageistruecolor($gd) && !imagepalettetotruecolor($gd)) {
+            throw new OperationError('media_encode_failed', 'The image could not be prepared as truecolor for AVIF', 500);
+        }
         imagesavealpha($gd, true);
         ob_start();
         $ok = imageavif($gd, null, max(0, min(100, $quality)), 6);
