@@ -17,7 +17,7 @@ final class Backup
     private string $password;
     private string $restic;
 
-    public function __construct(private Config $config, private string $base, private ?\Closure $process = null)
+    public function __construct(private Config $config, private string $base, private ?\Closure $process = null, private ?\Closure $clock = null)
     {
         $this->settings = (array) $config->get('backup', []);
         $this->var = (string) $config->require('var_dir');
@@ -135,21 +135,39 @@ final class Backup
             $s = $this->snapshots();
             return ['bucket' => $this->credential['bucket'], 'prefix' => $this->credential['prefix'],
                 'snapshots' => count($s), 'latest' => isset($s[0]) ? ['id' => $s[0]['id'], 'time' => $s[0]['time']] : null,
-                'retention' => ['daily' => 7, 'weekly' => 4, 'monthly' => 3], 'remote_prune_enabled' => false];
+                'retention' => ['daily' => 7, 'weekly' => 4, 'monthly' => 3], 'remote_prune_enabled' => false,
+                'schedule_enabled' => ($this->settings['schedule'] ?? false) === true, 'local_state' => $this->state()];
         });
     }
 
     /** Consistent database snapshot, not a byte copy of a running SQLite database or its WAL. */
-    private function database(string $dir): array
+    private function databases(): array
     {
-        $db = (array) $this->config->require('database');
+        $primary = (array) $this->config->require('database');
+        $extra = $this->settings['additional_databases'] ?? [];
+        if (!is_array($extra)) throw new OperationError('backup_database', 'Invalid auxiliary database settings', 409);
+        $all = ['primary' => $primary];
+        $dsns = [(string) ($primary['dsn'] ?? '')];
+        foreach ($extra as $key => $db) {
+            if (!is_string($key) || !preg_match('/^[a-z][a-z0-9_-]{0,31}$/D', $key) || $key === 'primary'
+                || !is_array($db) || !is_string($db['dsn'] ?? null) || in_array($db['dsn'], $dsns, true)) {
+                throw new OperationError('backup_database', 'Invalid or duplicate auxiliary database', 409);
+            }
+            $all[$key] = $db;
+            $dsns[] = $db['dsn'];
+        }
+        return $all;
+    }
+
+    private function database(string $dir, array $db, string $stem): array
+    {
         $dsn = (string) ($db['dsn'] ?? '');
         if (str_starts_with($dsn, 'sqlite:')) {
             $source = realpath(substr($dsn, 7));
             if ($source === false || !is_file($source) || !class_exists(\SQLite3::class)) {
                 throw new OperationError('backup_database', 'A file-based SQLite database and SQLite3 extension are required', 409);
             }
-            $file = $dir . '/database.sqlite';
+            $file = $dir . '/' . $stem . '.sqlite';
             $from = new \SQLite3($source, SQLITE3_OPEN_READONLY);
             $to = new \SQLite3($file, SQLITE3_OPEN_READWRITE | SQLITE3_OPEN_CREATE);
             try {
@@ -159,7 +177,7 @@ final class Backup
                     throw new OperationError('backup_database', 'SQLite snapshot integrity check failed', 500);
                 }
             } finally { $from->close(); $to->close(); }
-            return ['driver' => 'sqlite', 'file' => 'database.sqlite', 'sha256' => hash_file('sha256', $file)];
+            return ['driver' => 'sqlite', 'file' => $stem . '.sqlite', 'sha256' => hash_file('sha256', $file)];
         }
         if (!str_starts_with($dsn, 'mysql:')) throw new OperationError('backup_database', 'Unsupported database driver', 409);
         $parts = [];
@@ -190,7 +208,7 @@ final class Backup
         if (file_put_contents($defaults, $text) !== strlen($text) || !chmod($defaults, 0600)) {
             throw new OperationError('backup_database', 'Cannot save private dump configuration', 500);
         }
-        $file = $dir . '/database.sql';
+        $file = $dir . '/' . $stem . '.sql';
         try {
             $dump = (string) ($this->settings['mariadb_dump'] ?? '/usr/bin/mariadb-dump');
             if (!str_starts_with($dump, '/')) throw new OperationError('backup_database', 'Absolute MariaDB dump executable required', 409);
@@ -198,7 +216,7 @@ final class Backup
                 '--quick', '--hex-blob', '--default-character-set=utf8mb4', '--', $name], [], $file);
         } finally { unlink($defaults); }
         if (!is_file($file) || filesize($file) === 0) throw new OperationError('backup_database', 'Empty MariaDB dump', 500);
-        return ['driver' => 'mysql', 'file' => 'database.sql', 'sha256' => hash_file('sha256', $file)];
+        return ['driver' => 'mysql', 'file' => $stem . '.sql', 'sha256' => hash_file('sha256', $file)];
     }
 
     /** Explicit paths, never a whole home/public/cache/var directory by accident. */
@@ -210,10 +228,12 @@ final class Backup
         }
         $deny = [realpath($this->var) ?: $this->var, realpath((string) $this->config->require('cache_dir')) ?: (string) $this->config->require('cache_dir'),
             $this->password, realpath((string) $this->settings['credential_file']), realpath($this->base . '/releases') ?: $this->base . '/releases'];
-        $dsn = (string) ((array) $this->config->require('database'))['dsn'];
-        if (str_starts_with($dsn, 'sqlite:')) {
-            $db = realpath(substr($dsn, 7));
-            if ($db !== false) array_push($deny, $db, $db . '-wal', $db . '-shm');
+        foreach ($this->databases() as $settings) {
+            $dsn = (string) ($settings['dsn'] ?? '');
+            if (str_starts_with($dsn, 'sqlite:')) {
+                $db = realpath(substr($dsn, 7));
+                if ($db !== false) array_push($deny, $db, $db . '-wal', $db . '-shm');
+            }
         }
         $out = [];
         foreach ($sources as $path) {
@@ -231,18 +251,93 @@ final class Backup
         return array_values(array_unique($out));
     }
 
-    public function run(): array
+    private function now(): int
+    {
+        return $this->clock === null ? time() : ($this->clock)();
+    }
+
+    private function state(): array
+    {
+        $file = $this->var . '/backup-state.json';
+        if (is_link($file)) throw new OperationError('backup_state', 'Invalid backup state file', 409);
+        if (!file_exists($file)) return ['last_attempt' => null, 'last_success' => null, 'snapshot' => null, 'last_error' => null];
+        $s = is_file($file) && filesize($file) <= 4096 ? json_decode((string) file_get_contents($file), true) : null;
+        if (!is_array($s) || array_diff(['last_attempt','last_success','snapshot','last_error'], array_keys($s))
+            || ($s['last_attempt'] !== null && !is_int($s['last_attempt']))
+            || ($s['last_success'] !== null && !is_int($s['last_success']))
+            || ($s['snapshot'] !== null && !preg_match('/^[a-f0-9]{64}$/D', (string) $s['snapshot']))
+            || ($s['last_error'] !== null && !preg_match('/^[a-z][a-z0-9_]{0,80}$/D', (string) $s['last_error']))) {
+            throw new OperationError('backup_state', 'Invalid backup state', 409);
+        }
+        return array_intersect_key($s, array_flip(['last_attempt','last_success','snapshot','last_error']));
+    }
+
+    private function saveState(array $s): void
+    {
+        $tmp = $this->var . '/.backup-state-' . bin2hex(random_bytes(6));
+        try {
+            $json = json_encode($s, JSON_THROW_ON_ERROR);
+            if (file_put_contents($tmp, $json) !== strlen($json) || !chmod($tmp, 0600)
+                || !rename($tmp, $this->var . '/backup-state.json')) {
+                throw new OperationError('backup_state', 'Cannot save backup state', 500);
+            }
+        } finally { if (is_file($tmp)) unlink($tmp); }
+    }
+
+    /** Called frequently by cron, but does not contact the repository until a backup is due. */
+    public function due(): array
     {
         return $this->locked(function (): array {
+            if (($this->settings['schedule'] ?? false) !== true) return ['skipped' => 'schedule_disabled'];
+            $s = $this->state();
+            $now = $this->now();
+            if ($s['last_success'] !== null && $s['last_success'] > $now - 86400) return ['skipped' => 'daily_backup_current'];
+            if ($s['last_attempt'] !== null && $s['last_attempt'] > $now - 3600) return ['skipped' => 'retry_not_due'];
+            return $this->recordedRun($s);
+        });
+    }
+
+    public function run(): array
+    {
+        return $this->locked(fn (): array => $this->recordedRun($this->state()));
+    }
+
+    private function recordedRun(array $s): array
+    {
+        $s['last_attempt'] = $this->now();
+        $s['last_error'] = 'backup_interrupted';
+        $this->saveState($s);
+        try {
+            $result = $this->perform();
+            $s['last_success'] = $this->now();
+            $s['snapshot'] = $result['snapshot'];
+            $s['last_error'] = null;
+            $this->saveState($s);
+            return $result;
+        } catch (\Throwable $e) {
+            $s['last_error'] = $e instanceof OperationError ? $e->error : 'backup_failed';
+            $this->saveState($s);
+            if ($e instanceof OperationError) throw $e;
+            throw new OperationError('backup_failed', 'Backup failed; private diagnostics withheld', 500);
+        }
+    }
+
+    private function perform(): array
+    {
             $sources = $this->sources();
             $workspace = $this->storage->create('work', 'backup:run', 'Consistent database snapshot for encrypted off-host backup');
             $dir = $workspace['path'];
             try {
-                $db = $this->database($dir);
+                $databases = $this->databases();
+                $db = $this->database($dir, $databases['primary'], 'database');
+                $additional = [];
+                foreach ($databases as $key => $settings) {
+                    if ($key !== 'primary') $additional[$key] = $this->database($dir, $settings, 'database-' . $key);
+                }
                 $release = trim((string) @file_get_contents($this->base . '/current/RELEASE'));
                 if (!preg_match('/^[a-f0-9]{40}$/D', $release)) throw new OperationError('backup_release', 'Current release is not identified', 409);
                 $manifest = ['format' => 1, 'release' => $release, 'created_at' => gmdate(DATE_ATOM),
-                    'database' => $db, 'sources' => $sources];
+                    'database' => $db, 'additional_databases' => $additional, 'sources' => $sources];
                 $json = json_encode($manifest, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
                 if (file_put_contents($dir . '/backup-manifest.json', $json) !== strlen($json)) {
                     throw new OperationError('backup_manifest', 'Cannot write backup manifest', 500);
@@ -259,12 +354,11 @@ final class Backup
                 if (count($found) !== 1 || !in_array($dir, $found[0]['paths'], true)) {
                     throw new OperationError('backup_metadata', 'Cannot confirm the saved snapshot', 502);
                 }
-                return ['saved' => true, 'snapshot' => $found[0]['id'], 'database_driver' => $db['driver'], 'sources' => count($sources)];
+                return ['saved' => true, 'snapshot' => $found[0]['id'], 'database_driver' => $db['driver'], 'additional_databases' => array_keys($additional), 'sources' => count($sources)];
             } finally {
                 // Staging is finished even on failure; it is not an authoritative backup.
                 $this->storage->finish($workspace['id']);
             }
-        });
     }
 
     public function verify(): array
@@ -290,21 +384,21 @@ final class Backup
                 $this->restic(['restore', $id, '--target', $workspace['path'], '--verify']);
                 $dir = $workspace['path'] . $paths[0];
                 $manifest = json_decode((string) file_get_contents($dir . '/backup-manifest.json'), true);
-                $db = $manifest['database'] ?? [];
-                $driver = $db['driver'] ?? '';
-                $name = match ($driver) { 'sqlite' => 'database.sqlite', 'mysql' => 'database.sql', default => '' };
-                if (($manifest['format'] ?? null) !== 1 || !$name || ($db['file'] ?? '') !== $name
-                    || !is_file($dir . '/' . $name) || !hash_equals((string) ($db['sha256'] ?? ''), (string) hash_file('sha256', $dir . '/' . $name))) {
-                    throw new OperationError('backup_manifest', 'Restored database does not match manifest', 500);
-                }
-                if ($driver === 'sqlite') {
-                    $conn = new \SQLite3($dir . '/' . $name, SQLITE3_OPEN_READONLY);
-                    try {
-                        if ($conn->querySingle('PRAGMA integrity_check') !== 'ok') throw new OperationError('backup_database', 'Restored SQLite integrity check failed', 500);
-                    } finally { $conn->close(); }
+                if (($manifest['format'] ?? null) !== 1) throw new OperationError('backup_manifest', 'Unknown manifest format', 500);
+                $driver = $this->verifyDatabase($dir, $manifest['database'] ?? [], 'database');
+                $extra = $manifest['additional_databases'] ?? [];
+                if (!is_array($extra)) throw new OperationError('backup_manifest', 'Invalid auxiliary databases', 500);
+                $additional = [];
+                foreach ($extra as $key => $db) {
+                    if (!is_string($key) || $key === 'primary' || !preg_match('/^[a-z][a-z0-9_-]{0,31}$/D', $key) || !is_array($db)) {
+                        throw new OperationError('backup_manifest', 'Invalid auxiliary database metadata', 500);
+                    }
+                    $auxDriver = $this->verifyDatabase($dir, $db, 'database-' . $key);
+                    $additional[$key] = ['driver' => $auxDriver, 'database_verified' => $auxDriver === 'sqlite'];
                 }
                 return ['restored' => true, 'snapshot' => $id, 'workspace' => $workspace['id'],
                     'path' => $workspace['path'], 'database_driver' => $driver, 'database_verified' => $driver === 'sqlite',
+                    'additional_databases' => $additional,
                     'note' => $driver === 'mysql' ? 'Dump checksum verified; import into a separate MariaDB database is still required.' : 'SQLite integrity verified; no live files changed.'];
             } catch (\Throwable $e) {
                 $this->storage->finish($workspace['id']);
@@ -312,4 +406,23 @@ final class Backup
             }
         });
     }
+
+    private function verifyDatabase(string $dir, array $db, string $stem): string
+    {
+        $driver = $db['driver'] ?? '';
+        $name = match ($driver) { 'sqlite' => $stem . '.sqlite', 'mysql' => $stem . '.sql', default => '' };
+        $path = $dir . '/' . $name;
+        if (!$name || ($db['file'] ?? '') !== $name || !is_file($path) || is_link($path)
+            || !hash_equals((string) ($db['sha256'] ?? ''), (string) hash_file('sha256', $path))) {
+            throw new OperationError('backup_manifest', 'Restored database does not match manifest', 500);
+        }
+        if ($driver === 'sqlite') {
+            $conn = new \SQLite3($path, SQLITE3_OPEN_READONLY);
+            try {
+                if ($conn->querySingle('PRAGMA integrity_check') !== 'ok') throw new OperationError('backup_database', 'Restored SQLite integrity check failed', 500);
+            } finally { $conn->close(); }
+        }
+        return $driver;
+    }
+
 }

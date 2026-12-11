@@ -16,7 +16,7 @@ declare(strict_types=1);
 //                                 Klučnik gives one; for the installation's administrator
 //   search:sync [limit]           bring the search of the sites that declare it up to their publications (jobs:run does too)
 //   search:embed [limit]          give the documents of the search their meaning by the model of search_embeddings (jobs:run does too)
-//   backup:init | backup:run | backup:status | backup:verify | backup:restore <snapshot>  encrypted disaster recovery
+//   backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot>  encrypted disaster recovery
 //   storage:status                inventory of managed private workspaces and old backups
 //   storage:create <kind> <task> <purpose>  create work, backup or migration workspace
 //   storage:finish <id>           complete workspace and start retention
@@ -44,11 +44,27 @@ use Ramonak\Release;
 // points to, so <base>/releases/<commit>/bin), else beside the engine's own folder
 $installation = basename(dirname(__DIR__, 2)) === 'releases' ? dirname(__DIR__, 3) : dirname(__DIR__, 2);
 $config = Config::load(getenv('RAMONAK_CONFIG') ?: $installation . '/shared/config.php');
-$kernel = new Kernel($config);
 $args = array_slice($argv, 1);
 $out = fn ($v) => fwrite(STDOUT, json_encode($v, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
 
 try {
+    if (in_array($args[0] ?? '', ['backup:init','backup:run','backup:due','backup:status','backup:verify','backup:restore'], true)) {
+        // Recovery must not depend on the live database being available.
+        try {
+            $backup = new Ramonak\Backup($config, $installation);
+            $out(match ($args[0]) {
+                'backup:init' => $backup->init(),
+                'backup:run' => $backup->run(),
+                'backup:due' => $backup->due(),
+                'backup:status' => $backup->status(),
+                'backup:verify' => $backup->verify(),
+                'backup:restore' => $backup->restore($args[1] ?? ''),
+            });
+        } catch (Ramonak\OperationError $e) { throw $e; }
+        catch (Throwable $e) { throw new Ramonak\OperationError('backup_failed', 'Backup operation failed; private diagnostics withheld', 500); }
+        exit(0);
+    }
+    $kernel = new Kernel($config);
     switch ($args[0] ?? '') {
         case 'migrate':
             $out(['applied' => $kernel->migrate()]);
@@ -102,20 +118,6 @@ try {
                 }
             }
             $out($result);
-            break;
-        case 'backup:init':
-        case 'backup:run':
-        case 'backup:status':
-        case 'backup:verify':
-        case 'backup:restore':
-            $backup = new Ramonak\Backup($config, $installation);
-            $out(match ($args[0]) {
-                'backup:init' => $backup->init(),
-                'backup:run' => $backup->run(),
-                'backup:status' => $backup->status(),
-                'backup:verify' => $backup->verify(),
-                'backup:restore' => $backup->restore($args[1] ?? ''),
-            });
             break;
         case 'storage:status':
         case 'storage:create':
@@ -276,7 +278,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | backup:init | backup:run | backup:status | backup:verify | backup:restore <snapshot> | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site> | site:rollback-assets <site>\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot> | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site> | site:rollback-assets <site>\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {

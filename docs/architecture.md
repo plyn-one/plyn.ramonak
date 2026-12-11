@@ -359,3 +359,5 @@ What the first slice keeps open, so that a large application does not need anoth
 - the host as configuration: nothing depends on shared hosting; a VPS or containers run the same release.
 
 Nothing of these is built before a site needs it.
+
+For ancillary application databases, backup.additional_databases is an optional named map of database settings (dsn/user/password), with names distinct from primary. Each is snapshotted independently, not atomically across databases, stored in the same encrypted snapshot, and checked by restore. Old snapshots without ancillary entries remain readable. A MariaDB checksum is not a successful import; restore into a separate schema and verify it before relying on the backup. Set backup.schedule to true to use backup:due in a frequent, separate cron invocation. It runs at most once per 24 hours after success, retries failures after one hour, and maintains one private bounded backup-state.json (also returned by backup:status). Manual backup:run updates this same state. Backup CLI commands do not construct the live Kernel. A failed or interrupted run never advances last_success. No remote pruning is automatic.

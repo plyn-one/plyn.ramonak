@@ -18,6 +18,8 @@ final class BackupTest extends TestCase
     private array $files = [];
     private string $secret = 'synthetic-key-for-backup-test-only';
     private string $id;
+    private int $now = 1800000000;
+    private bool $failBackup = false;
 
     protected function setUp(): void
     {
@@ -55,13 +57,15 @@ final class BackupTest extends TestCase
             $this->assertSame($this->secret, $env['B2_ACCOUNT_KEY']);
             $this->calls[] = $args;
             if (in_array('backup', $args, true)) {
+                if ($this->failBackup) throw new OperationError('backup_command_failed', 'Fixture failure', 502);
                 $paths = array_slice($args, array_search('--', $args, true) + 1);
                 $dir = $paths[0];
                 $this->assertFileExists($dir . '/database.sqlite');
                 $db = new \SQLite3($dir . '/database.sqlite', SQLITE3_OPEN_READONLY);
                 $this->assertSame(17, $db->querySingle('SELECT id FROM item'));
                 $db->close();
-                foreach (['database.sqlite', 'backup-manifest.json'] as $name) $this->files[$name] = file_get_contents($dir . '/' . $name);
+                $this->files = [];
+                foreach (glob($dir . '/*') as $file) $this->files[basename($file)] = file_get_contents($file);
                 $this->snapshot = ['id' => $this->id, 'time' => '2026-12-11T00:00:00Z', 'paths' => $paths];
                 return json_encode(['message_type' => 'summary', 'snapshot_id' => substr($this->id, 0, 8)]) . "\n";
             }
@@ -72,7 +76,7 @@ final class BackupTest extends TestCase
                 foreach ($this->files as $name => $data) file_put_contents($dir . '/' . $name, $data);
             }
             return '';
-        });
+        }, fn (): int => $this->now);
     }
 
     public function testBackupAndIsolatedRestore(): void
@@ -119,4 +123,42 @@ final class BackupTest extends TestCase
         catch (OperationError $e) { $this->assertSame('backup_busy', $e->error); }
         finally { fclose($h); }
     }
+
+    public function testDailyScheduleAndFailureRetry(): void
+    {
+        $this->assertSame('schedule_disabled', $this->backup()->due()['skipped']);
+        $this->config['backup']['schedule'] = true;
+        $b = $this->backup();
+        $this->assertTrue($b->due()['saved']);
+        $n = count($this->calls);
+        $this->assertSame('daily_backup_current', $b->due()['skipped']);
+        $this->assertCount($n, $this->calls);
+        $this->now += 86400;
+        $this->failBackup = true;
+        try { $b->due(); $this->fail('failure not reported'); }
+        catch (OperationError $e) { $this->assertSame('backup_command_failed', $e->error); }
+        $this->assertSame('backup_command_failed', $b->status()['local_state']['last_error']);
+        $this->assertSame('retry_not_due', $b->due()['skipped']);
+        $this->now += 3600;
+        $this->failBackup = false;
+        $this->assertTrue($b->due()['saved']);
+        $this->assertNull($b->status()['local_state']['last_error']);
+    }
+
+    public function testAuxiliaryDatabaseIsSnapshottedAndVerified(): void
+    {
+        $aux = $this->base . '/shared/aux.sqlite';
+        $conn = new \SQLite3($aux);
+        $conn->exec('CREATE TABLE fixture(id INTEGER); INSERT INTO fixture VALUES(21)');
+        $conn->close();
+        $this->config['backup']['additional_databases'] = ['aux' => ['dsn' => 'sqlite:' . $aux]];
+        $b = $this->backup();
+        $this->assertSame(['aux'], $b->run()['additional_databases']);
+        $r = $b->restore($this->id);
+        $this->assertSame(['driver' => 'sqlite', 'database_verified' => true], $r['additional_databases']['aux']);
+        $this->files['database-aux.sqlite'] .= 'changed';
+        $this->expectException(OperationError::class);
+        $b->restore($this->id);
+    }
+
 }
