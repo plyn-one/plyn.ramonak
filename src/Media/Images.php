@@ -17,15 +17,15 @@ final class Images
 {
     /** The widths a smaller copy may have: few, so that the cache stays small and every copy is shared by many pages. */
     public const WIDTHS = [160, 320, 480, 640, 960, 1280, 1600, 2000];
-    private const MASTER = '~^/media/([0-9a-f]{2})/([0-9a-f]{64})\.(avif|jpg|png|webp|gif)$~';
+    private const MASTER = '~^/media/([0-9a-f]{2})/([0-9a-f]{64})\.(avif|jpg|png|webp|gif|svg)$~';
     private const VARIANT = '~^/media/w([0-9]{2,4})/([0-9a-f]{2})/([0-9a-f]{64})\.avif$~';
 
-    public function __construct(private Db $db, private string $mediaDir, private Codec $codec, private int $quality = 55) {}
+    public function __construct(private Db $db, private string $mediaDir, private ?Codec $codec, private int $quality = 55) {}
 
     /** /media/w<width>/... : the copy of that width, made now if it is not yet on disk. */
     public function serve(string $path): ?Response
     {
-        if (!preg_match(self::VARIANT, $path, $m) || !in_array((int) $m[1], self::WIDTHS, true)) {
+        if ($this->codec === null || !preg_match(self::VARIANT, $path, $m) || !in_array((int) $m[1], self::WIDTHS, true)) {
             return null;
         }
         $master = null;
@@ -106,7 +106,24 @@ final class Images
             return null;
         }
         $row = $this->db->one('SELECT id, width, height FROM media WHERE site_id = ? AND path = ?', [$siteId, $src]);
-        if ($row === null || !(int) $row['width']) {
+        if ($row !== null && $m[3] === 'svg') {
+            $attrs['src'] = $src;
+            // Keep the vector URL and intrinsic ratio, never generate raster variants.
+            if (!isset($attrs['width'], $attrs['height']) && (int) $row['width'] > 0 && (int) $row['height'] > 0) {
+                if (!isset($attrs['width']) && !isset($attrs['height'])) {
+                    $attrs['width'] = (string) $row['width'];
+                    $attrs['height'] = (string) $row['height'];
+                } elseif (isset($attrs['width']) && ctype_digit((string) $attrs['width'])) {
+                    $attrs['height'] = (string) max(1, round((int) $attrs['width'] * (int) $row['height'] / (int) $row['width']));
+                } elseif (isset($attrs['height']) && ctype_digit((string) $attrs['height'])) {
+                    $attrs['width'] = (string) max(1, round((int) $attrs['height'] * (int) $row['width'] / (int) $row['height']));
+                }
+            }
+            $attrs['loading'] ??= ($attrs['fetchpriority'] ?? '') === 'high' ? 'eager' : 'lazy';
+            $attrs['decoding'] ??= 'async';
+            return $this->markup($row, $lang, $attrs);
+        }
+        if ($this->codec === null || $row === null || !(int) $row['width']) {
             return null;
         }
         [$w, $h] = [(int) $row['width'], (int) $row['height']];
@@ -135,6 +152,11 @@ final class Images
         if (!$declared && $given === null) {
             $attrs['sizes'] = self::lazy($attrs, $attrs['sizes']);
         }
+        return $this->markup($row, $lang, $attrs);
+    }
+
+    private function markup(array $row, string $lang, array $attrs): string
+    {
         if (($attrs['alt'] ?? '') === '') {
             $alt = $this->db->value('SELECT alt FROM media_text WHERE media_id = ? AND lang = ?', [$row['id'], $lang]);
             $attrs['alt'] = (string) ($alt ?? '');

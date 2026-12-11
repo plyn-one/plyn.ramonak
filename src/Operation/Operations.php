@@ -844,9 +844,9 @@ final class Operations
             throw new OperationError('input_invalid', 'A file is at most 20 MB');
         }
         $mime = (string) (new \finfo(FILEINFO_MIME_TYPE))->buffer($data);
-        // an image is kept once, as AVIF: upright, without metadata, no larger than the site needs (site.json media.max_side,
+        // a raster image is kept once, as AVIF: upright, without metadata, no larger than the site needs (site.json media.max_side,
         // 2000 px by default); its original is not kept. Its name is the checksum of what was sent, so the same file sent
-        // twice is one image. A PDF is kept as it is.
+        // twice is one image. Validated static SVG and PDF are kept as they are.
         $sha = hash('sha256', $data);
         $width = $height = null;
         if (in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif', 'image/heic', 'image/heif'], true)) {
@@ -856,6 +856,9 @@ final class Operations
             $side = (int) ($site->declaration['media']['max_side'] ?? 2000);
             [$data, $width, $height] = $this->codec->avif($data, $side, $side, (int) ($site->declaration['media']['quality'] ?? $this->mediaQuality));
             [$mime, $ext] = ['image/avif', 'avif'];
+        } elseif ($mime === 'image/svg+xml' || (in_array($mime, ['application/xml', 'text/xml'], true) && preg_match('~<(?:[A-Za-z_][\w.-]*:)?svg(?:\s|>)~', $data))) {
+            [$width, $height] = \Ramonak\Media\Svg::validate($data);
+            [$mime, $ext] = ['image/svg+xml', 'svg'];
         } elseif ($mime === 'application/pdf') {
             $ext = 'pdf';
         } else {
@@ -864,10 +867,23 @@ final class Operations
         $path = '/media/' . substr($sha, 0, 2) . '/' . $sha . '.' . $ext;
         $file = rtrim($this->mediaDir, '/') . substr($path, strlen('/media'));
         if (!is_file($file)) {
-            @mkdir(dirname($file), 0755, true);
-            $tmp = $file . '.' . getmypid();
-            if (file_put_contents($tmp, $data) === false || !rename($tmp, $file)) {
-                throw new OperationError('media_write_failed', 'The file could not be written to the media directory', 500);
+            // The configured media directory is public. Do not inherit a private CLI umask.
+            $root = rtrim($this->mediaDir, '/');
+            foreach ([$root, dirname($file)] as $dir) {
+                if (!is_dir($dir) && (!@mkdir($dir, 0755, true) || !chmod($dir, 0755))) {
+                    throw new OperationError('media_write_failed', 'The public media directory could not be created', 500);
+                }
+            }
+            $tmp = tempnam(dirname($file), '.media-');
+            if ($tmp === false) {
+                throw new OperationError('media_write_failed', 'The media file could not be staged', 500);
+            }
+            try {
+                if (file_put_contents($tmp, $data) !== strlen($data) || !chmod($tmp, 0644) || !rename($tmp, $file)) {
+                    throw new OperationError('media_write_failed', 'The file could not be written to the media directory', 500);
+                }
+            } finally {
+                if (is_file($tmp)) @unlink($tmp);
             }
         }
         $langs = array_unique([...array_keys((array) ($input['alt'] ?? [])), ...array_keys((array) ($input['caption'] ?? []))]);

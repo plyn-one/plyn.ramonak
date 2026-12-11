@@ -93,7 +93,7 @@ final class Kernel
         $mediaDir = (string) $config->get('media_dir', '');
         $codec ??= AvifCodec::usable() ? new AvifCodec() : null;
         $quality = (int) $config->get('media_quality', 55);
-        $this->images = $mediaDir !== '' && $codec !== null ? new Images($this->db, $mediaDir, $codec, $quality) : null;
+        $this->images = $mediaDir !== '' ? new Images($this->db, $mediaDir, $codec, $quality) : null;
         $this->operations = new Operations($this->db, $this->content, $this->publication, $this->routes, $this->cache, $this->queue, $config->experimental(), $mediaDir, $codec, $quality);
         $this->search = new Index($this->db, $this->sites, $this->meaning($embedder));
         $this->stats = new Stats($this->db, (array) $config->get('stats', []),
