@@ -51,6 +51,12 @@ kola = "usie"
 "file:tests/CspTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Release.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Storage.php" = { faza = "ściah", rola = "prajava" }
+"dir:src/State" = { faza = "ściah", rola = "prajava" }
+"file:src/State/ObjectStore.php" = { faza = "ściah", rola = "prajava" }
+"file:src/State/DirectoryStore.php" = { faza = "ściah", rola = "prajava" }
+"file:src/State/Repository.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/StateRepositoryTest.php" = { faza = "ściah", rola = "prajava" }
+"file:docs/state-experiment.md" = { faza = "ściah", rola = "prajava" }
 "file:src/Backup.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/BackupTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/StorageTest.php" = { faza = "ściah", rola = "prajava" }
