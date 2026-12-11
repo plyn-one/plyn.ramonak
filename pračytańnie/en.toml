@@ -155,5 +155,6 @@
 "file:migrations/010-stats-acquisition.sql" = "original acquisition signals of a visit, separate from the source dimensions, retained with the visit"
 "file:migrations/011-stats-arrivals.sql" = "original signals of external page arrivals, including click marks, retained with their requests"
 "file:migrations/012-stat-missing.sql" = "page addresses that answered 404 to a search robot or to a link, counted from the access log for seo.audit"
+"file:src/Render/Feed.php" = "the feed of a site (RSS 2.0) per language: the newest published items of the kind site.json feed names, by their own date"
 "file:templates/vynik/phrases.twig" = "the search phrases of a period, by phrase or by page"
 "file:templates/vynik/phrase-table.twig" = "the rows of the search phrases: clicks, impressions, click rate, position, the page or phrase most shown"

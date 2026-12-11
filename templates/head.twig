@@ -1,4 +1,4 @@
-{# The head every page of every site gets from Ramonak: title, description, canonical, languages, robots, its icons, its search, and the
+{# The head every page of every site gets from Ramonak: title, description, canonical, languages, robots, its icons, its feed, its search, and the
    reader's saved colour scheme before the first paint. A site's layout includes it: {% include '@ramonak/head.twig' %}. #}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,6 +16,7 @@
 <link rel="icon" href="/icon.svg?v={{ site.icons }}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v={{ site.icons }}">
 <link rel="manifest" href="/manifest.webmanifest?v={{ site.icons }}">
+{% endif %}{% if site.feed is defined and site.feed %}<link rel="alternate" type="application/rss+xml" title="{{ site.feed.title }}" href="{{ site.feed.url }}">
 {% endif %}{% if site.search is defined and site.search %}<link rel="search" type="application/opensearchdescription+xml" href="/opensearch.xml" title="{{ site.name }}">
 {% endif %}<meta property="og:title" content="{{ seo.title }}">
 {% if seo.canonical %}<meta property="og:url" content="{{ seo.canonical }}">

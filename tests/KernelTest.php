@@ -510,6 +510,30 @@ final class KernelTest extends TestCase
         $this->assertSame(404, $this->get('/en/nothing')->status);
     }
 
+    public function testEachLanguageHasAFeedOfItsNewestNews(): void
+    {
+        $this->page('n1', 'news', '/news/first', ['title' => 'Первая & <новость>', 'description' => '<p>Кратко &amp; ясно</p>', 'date' => '2026-11-01', 'body' => '<p>x</p>']);
+        $this->page('n2', 'news', '/news/second', ['title' => 'Вторая', 'date' => '2026-12-01', 'body' => '<p>y</p>']);
+        $this->page('n3', 'news', '/news/draft', ['title' => 'Черновик', 'date' => '2026-12-05'], false);
+        $this->page('p', 'page', '/p', ['title' => 'Страница']);
+        $r = $this->get('/feed.xml');
+        $this->assertSame([200, 'application/rss+xml; charset=utf-8'], [$r->status, $r->headers['Content-Type']]);
+        $xml = simplexml_load_string($r->body);
+        $this->assertNotFalse($xml, 'well-formed');
+        $this->assertSame('Пример: новости', (string) $xml->channel->title);
+        $items = [];
+        foreach ($xml->channel->item as $i) {
+            $items[] = [(string) $i->title, (string) $i->link, substr((string) $i->pubDate, 5, 11), (string) $i->description];
+        }
+        $this->assertSame([['Вторая', 'https://example.test/news/second', '01 Dec 2026', ''],
+            ['Первая & <новость>', 'https://example.test/news/first', '01 Nov 2026', 'Кратко & ясно']], $items,
+            'the newest by their own date, the published only, pages of other kinds left out');
+        $en = simplexml_load_string($this->get('/en/feed.xml')->body);
+        $this->assertSame(['Example: news', 0], [(string) $en->channel->title, count($en->channel->item)], 'each language its own');
+        $this->assertStringContainsString('<link rel="alternate" type="application/rss+xml" title="Пример: новости" href="https://example.test/feed.xml">',
+            $this->get('/p')->body, 'every page names the feed of its language');
+    }
+
     public function testTheAuditFindsWhatASearchEngineWould(): void
     {
         $this->page('home', 'home', '/', ['title' => 'Бюро', 'description' => 'Адвокаты']);

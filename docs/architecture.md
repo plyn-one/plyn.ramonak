@@ -177,6 +177,10 @@ Every page, by default and without a module of its own:
   background, otherwise the logo's first fill); the same file is the pages' logo, `site.logo` (a data URI):
   `/favicon.ico` (16, 32, 48 px), `/icon.svg`, `/apple-touch-icon.png` (180 px on the background), the Android icons and
   `/manifest.webmanifest`, at the root of each host, made on first request; every page links them with their version;
+- a feed (RSS 2.0) per language of the newest published items of one kind, where site.json declares `feed` (`kind`,
+  `path` under the language's prefix, default `feed.xml`, `title` per language, `limit`, default 20), named in the head of
+  every page of that language (Render\Feed); search engines take it as a sitemap of what is new, and an old site's feed
+  address leads to it by a redirect;
 - on any installation marked experimental: `X-Robots-Tag: noindex, nofollow` on every response and an empty sitemap.
   Indexing is switched on per site, by an administrator.
 

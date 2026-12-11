@@ -83,7 +83,8 @@ final class Renderer
         return ['key' => $site->key, 'name' => $site->name($lang), 'lang' => $lang, 'settings' => $site->declaration['settings'] ?? [],
             'forms' => array_map(static fn (array $form) => ['title' => $form['title'] ?? [], 'fields' => $form['fields'] ?? [], 'honeypot' => $form['honeypot'] ?? ''], (array) ($site->declaration['forms'] ?? [])),
             'prastora' => self::prastoraConfig($site->declaration['prastora'] ?? null), 'icons' => Icons::version($site),
-            'logo' => Icons::dataUri($site), 'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]];
+            'logo' => Icons::dataUri($site), 'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)],
+            'feed' => ($feed = Feed::path($site, $lang)) === null ? null : ['url' => $site->url($feed), 'title' => Feed::title($site, $lang)]];
     }
 
     /**

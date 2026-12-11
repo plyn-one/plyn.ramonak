@@ -27,6 +27,7 @@ use Ramonak\Operation\Operations;
 use Ramonak\Render\NotFound;
 use Ramonak\Render\PageCache;
 use Ramonak\Render\Renderer;
+use Ramonak\Render\Feed;
 use Ramonak\Render\Sitemap;
 use Ramonak\Render\TemplateWatch;
 use Ramonak\Search\CloudflareEmbedder;
@@ -343,6 +344,9 @@ final class Kernel
         $indexNowKey = ((array) $this->config->get('indexnow', []))[$site->key] ?? null;
         if (is_string($indexNowKey) && $request->path === '/' . $indexNowKey . '.txt') {
             return Response::text($indexNowKey);
+        }
+        if (($feedLang = Feed::languageAt($site, $request->path)) !== null) {
+            return Response::text((new Feed($this->db, $this->config->experimental()))->xml($site, $feedLang), 200, 'application/rss+xml');
         }
         if ($request->path === '/sitemap.xml') {
             return Response::text((new Sitemap($this->db, $this->config->experimental()))->xml($site), 200, 'application/xml');

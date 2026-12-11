@@ -153,5 +153,6 @@ kola = "usie"
 "file:migrations/010-stats-acquisition.sql" = { faza = "ściah", rola = "prajava" }
 "file:migrations/011-stats-arrivals.sql" = { faza = "ściah", rola = "prajava" }
 "file:migrations/012-stat-missing.sql" = { faza = "ściah", rola = "prajava" }
+"file:src/Render/Feed.php" = { faza = "ściah", rola = "prajava" }
 "file:templates/vynik/phrases.twig" = { faza = "ściah", rola = "prajava" }
 "file:templates/vynik/phrase-table.twig" = { faza = "ściah", rola = "prajava" }

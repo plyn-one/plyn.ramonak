@@ -133,6 +133,13 @@
     }
   },
   "machine_reviews": 2,
+  "feed": {
+    "kind": "news",
+    "title": {
+      "ru": "Пример: новости",
+      "en": "Example: news"
+    }
+  },
   "search": {
     "path": "search",
     "title": {
