@@ -1,0 +1,63 @@
+# Experimental state format (not production backup)
+
+An application state is an explicit mapping of portable logical names to coherent bytes. This
+slice does not capture databases or walk a filesystem. It takes already prepared bytes, and
+returns exactly those bytes on recovery. Existing Restic service is unchanged.
+
+## Format experiment-1
+
+One independent random 32-byte master key per repository. HKDF-SHA-256 (empty salt, info
+`ramonak-state/experiment-1/{pack,state,block-id}`) derives three 32-byte keys. Block and
+entry identities are hex HMAC-SHA-256 over uncompressed bytes with block-id key. The fixed
+block size is 256 KiB; the final block can be shorter. Identical blocks within the new state
+and in its chosen parent manifest share storage.
+
+New blocks concatenate in packs of at most 4 MiB uncompressed. Each pack is zlib compressed.
+Each object is AES-256-GCM encrypted with the corresponding pack/state key, random 12-byte
+nonce, full 16-byte tag, and AAD `ramonak-state/experiment-1/{pack,state}`. Object bytes are
+nonce || tag || ciphertext. Object name is pack- or state- followed by the lowercase
+SHA-256 of those exact encrypted bytes. Verify address and authenticate before using contents;
+decompression has a 4 MiB limit. No password-derived keys, custom cipher or deterministic
+nonce scheme. This experimental format is not independently security reviewed.
+
+A state is an encrypted JSON manifest with format, optional parent ID, entries (logical name,
+size, keyed whole-entry digest, ordered block IDs), and blocks (block ID -> pack ID, offset
+and length within uncompressed pack). Each manifest contains every referenced block location;
+the parent is a provenance hint, not a recovery dependency. Publish packs first and manifest
+last. Return its ID only after successful put. An identical state returns the existing ID
+without writing. Deleting a logical entry affects only the next manifest. No remote deletion.
+
+The parent manifest is a compact authenticated catalog. For the experiment it is loaded once
+per save, not persisted in a local cache; no per-block GET, HEAD or LIST. Deduplication is
+limited to the chosen parent's reachable blocks and within the current save. Data that
+disappeared from the parent and reappears may be stored again. Restore needs only a known
+state ID and master key, and reads each referenced pack once. The receiver verifies object
+identity, AEAD authentication, every referenced block, size and whole-entry digest; it returns
+nothing on failure. ObjectStore provides only immutable put and get. DirectoryStore is a
+private local test adapter using a staged write, fsync and atomic non-overwriting hard link.
+Directory-entry durability across abrupt OS/power failure is not established by this adapter.
+
+## Bounds and measurements
+
+64 MiB total logical state, up to 4096 entries and 8192 block references, object maximum
+8 MiB + 28 bytes. Portable ASCII logical names are not materialized as filesystem paths.
+Input and output are in memory; peak memory is higher than state size. Streaming and safe
+filesystem materialization, consistent database capture, cloud adapters and provider
+transaction metering are next separate experiments. No mutable head, auto-discovery, GC,
+key escrow, recovery-point history, concurrent maintenance, cross-frame sharing or
+ransomware protection is implemented. An authenticated parent can still point to missing
+packs: save deliberately does not re-download unchanged data; independent verification is
+needed. The caller must retain the returned state ID outside the original host and maintain
+keys independently. A failed manifest commit may leave unreferenced packs.
+
+Synthetic tests count logical object calls, not actual B2 transactions:
+- 3 block references (2 unique) on first save: 0 GET, 2 PUT (one pack and manifest).
+- Change one block: 1 GET, 2 PUT (one pack and manifest).
+- Identical state: 1 GET, 0 PUT; existing state ID reused.
+- 20 distinct 256 KiB blocks: 0 GET, 3 PUT (two packs and manifest); restore 3 GET.
+- Reproduce state after deleting parent manifest; detect wrong key, corrupted or missing pack,
+  invalid logical names; failure before manifest publication leaves old state restorable.
+- Removed entry: 1 GET, 1 PUT (manifest only); both old and new states remain readable.
+
+These are falsifiable operation-count expectations, not measured provider cost or a Restic
+performance comparison. No live data or cloud credentials belong in this experiment.
