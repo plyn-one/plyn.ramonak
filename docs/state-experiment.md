@@ -65,3 +65,33 @@ performance comparison. No live data or cloud credentials belong in this experim
 ## Reproducible workload
 
 `vendor/bin/phpunit tests/StateWorkloadTest.php` runs thirty synthetic states, including an online SQLite backup, ordered SQL export (not a MariaDB server dump), media and configuration. It checks every restored database independently and prints STATE_WORKLOAD counters, bytes, timings and process peak memory. Alternative fixed-size and rolling-gear chunk layouts use the same parent-only dedup and pack compression in a local accounting model; they are not implemented recovery formats, timings or cloud billing measurements. Both database representations are intentionally included to compare their behavior in a single repeatable stress workload. The production Restic service is unchanged.
+
+
+## Format experiment-2: streaming files
+
+The same Repository implements saveFiles and restoreFiles. A source is an explicit portable
+logical name -> {path, block_size?} descriptor. The source must be a prepared immutable
+regular file, not a live database. lstat/fstat checks detect ordinary replacement, growth,
+short reads and metadata changes, but cannot prove transactional consistency or detect
+all same-size writes within one timestamp tick; capture is the caller's responsibility.
+Block size per entry is 16, 64, 256 or 1024 KiB (default 256). Pack limit remains 4 MiB.
+The v2 manifest discriminator is ramonak-state/experiment-2 and each entry adds block_size;
+all other fields and block IDs remain as in experiment-1. HKDF and AAD deliberately retain
+the experiment-1 envelope labels so new and old manifests may share packs. Old readers
+reject v2; new readers can recover v1 and v2, including from a v1 parent. The bytes API
+keeps v1 and its 64 MiB limit; restore() refuses larger states. File API bounds: 512 MiB
+logical bytes, 4096 entries, 24000 block references, same 8 MiB + 28 byte object limit.
+The reference limit can bind before the byte limit (especially with 16 KiB blocks).
+
+Saving reads one block at a time and builds at most one 4 MiB raw pack at a time; the
+manifest is still held in memory. restoreFiles requires an existing exclusively controlled
+private directory on a case-sensitive filesystem. Logical paths are validated; file vs
+directory conflicts rejected. A fresh private stage is allocated, verified blocks are
+scattered to their logical offsets, each pack read once; final sizes and whole-file HMACs
+are verified and files synced. Successful output appears as a fresh restored-* directory
+and is returned only after verification; prior outputs are never intentionally overwritten.
+Failed stages are removed, abrupt process/power loss can leave a private .pending-* stage.
+This does not prove directory-entry crash durability; it is not live activation or
+permission/ownership/symlink restoration. Trust the staging root's exclusive control.
+Metadata memory grows with reference count; no claim of constant total memory.
+No production change or cloud adapter.

@@ -44,6 +44,7 @@
 "file:src/State/Repository.php" = "encrypted packed blocks, parent manifest deduplication and self-contained recovery"
 "file:tests/StateRepositoryTest.php" = "state experiment: request counts, exact restore, corrupted objects, interruption and parent-independent recovery"
 "file:tests/StateWorkloadTest.php" = "30-state synthetic SQLite and ordered SQL workload, exact restore and alternative block/pack accounting"
+"file:tests/StateStreamingTest.php" = "mixed block sizes, old format recovery, 80MiB streamed state, bounded memory and incomplete restore refusal"
 "file:docs/state-experiment.md" = "experimental format, limits and measured operation-count tests"
 "file:src/Backup.php" = "encrypted disaster recovery through Restic and a scoped B2 key; consistent database snapshot, explicit sources, release lock, verification and isolated restore, opt-in daily schedule with bounded retry and explicit auxiliary database snapshots, no deletion"
 "file:tests/BackupTest.php" = "backup snapshot of a live SQLite database, command arguments, secret boundaries, restored integrity and release lock"

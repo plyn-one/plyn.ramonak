@@ -13,9 +13,13 @@ final class Repository
     public const BLOCK = 262144;
     public const PACK = 4194304;
     public const MAX_STATE = 67108864;
+    public const MAX_STREAM_STATE = 536870912;
+    public const BLOCK_SIZES = [16384, 65536, 262144, 1048576];
     public const MAX_OBJECT = 8388608 + 28;
     private const MAX_ENTRIES = 4096;
     private const MAX_REFS = 8192;
+    private const MAX_STREAM_REFS = 24000;
+    private const STREAM_FORMAT = 'ramonak-state/experiment-2';
     private const FORMAT = 'ramonak-state/experiment-1';
     private string $packKey;
     private string $stateKey;
@@ -80,29 +84,34 @@ final class Repository
     private function manifest(string $id): array
     {
         $m = json_decode($this->read('state', $id), true, 64, JSON_THROW_ON_ERROR);
-        if (!is_array($m) || ($m['format'] ?? null) !== self::FORMAT || !is_array($m['entries'] ?? null)
+        $v2 = ($m['format'] ?? null) === self::STREAM_FORMAT;
+        $limit = $v2 ? self::MAX_STREAM_STATE : self::MAX_STATE;
+        $refLimit = $v2 ? self::MAX_STREAM_REFS : self::MAX_REFS;
+        if (!is_array($m) || (!$v2 && ($m['format'] ?? null) !== self::FORMAT) || !is_array($m['entries'] ?? null)
             || !is_array($m['blocks'] ?? null) || count($m['entries']) > self::MAX_ENTRIES
-            || count($m['blocks']) > self::MAX_REFS || !array_key_exists('parent', $m)
+            || count($m['blocks']) > $refLimit || !array_key_exists('parent', $m)
             || ($m['parent'] !== null && !self::validId($m['parent']))) throw new \RuntimeException('Invalid manifest');
         $used = [];
         $total = $refs = 0;
         foreach ($m['entries'] as $name => $entry) {
             if (!self::name($name) || !is_array($entry) || !is_int($entry['size'] ?? null)
-                || $entry['size'] < 0 || $entry['size'] > self::MAX_STATE
+                || $entry['size'] < 0 || $entry['size'] > $limit
                 || !self::validId($entry['digest'] ?? null) || !is_array($entry['blocks'] ?? null)
                 || !array_is_list($entry['blocks'])) throw new \RuntimeException('Invalid entry');
+            $blockSize = $v2 ? ($entry['block_size'] ?? null) : self::BLOCK;
+            if (!in_array($blockSize, self::BLOCK_SIZES, true)) throw new \RuntimeException('Invalid block size');
             $total += $entry['size'];
             $refs += count($entry['blocks']);
-            if ($total > self::MAX_STATE || $refs > self::MAX_REFS) throw new \RuntimeException('State exceeds bounds');
+            if ($total > $limit || $refs > $refLimit) throw new \RuntimeException('State exceeds bounds');
             $length = 0;
             foreach ($entry['blocks'] as $i => $block) {
                 if (!self::validId($block)) throw new \RuntimeException('Invalid block identity');
                 $r = $m['blocks'][$block] ?? null;
                 if (!is_array($r) || !self::validId($r['pack'] ?? null)
                     || !is_int($r['offset'] ?? null) || !is_int($r['size'] ?? null)
-                    || $r['offset'] < 0 || $r['offset'] >= self::PACK || $r['size'] < 1 || $r['size'] > self::BLOCK
+                    || $r['offset'] < 0 || $r['offset'] >= self::PACK || $r['size'] < 1 || $r['size'] > $blockSize
                     || $r['size'] > self::PACK - $r['offset']
-                    || ($i < count($entry['blocks']) - 1 && $r['size'] !== self::BLOCK)) throw new \RuntimeException('Invalid block location');
+                    || ($i < count($entry['blocks']) - 1 && $r['size'] !== $blockSize)) throw new \RuntimeException('Invalid block location');
                 $used[$block] = true;
                 $length += $r['size'];
             }
@@ -112,20 +121,90 @@ final class Repository
         return $m;
     }
 
-    /** Save a coherent, explicitly supplied mapping of logical names to bytes. A parent is optional. */
+    /** Existing bounded bytes API. Retain the original manifest format. */
     public function save(array $entries, ?string $parent = null): array
     {
         if (count($entries) > self::MAX_ENTRIES) throw new \InvalidArgumentException('Too many entries');
-        $total = $refs = 0;
+        $sources = [];
         foreach ($entries as $name => $bytes) {
             if (!self::name($name) || !is_string($bytes)) throw new \InvalidArgumentException('Invalid logical entry');
-            $total += strlen($bytes);
-            $refs += (int) ceil(strlen($bytes) / self::BLOCK);
-            if ($total > self::MAX_STATE || $refs > self::MAX_REFS) throw new \InvalidArgumentException('State exceeds bounds');
+            $sources[$name] = ['size' => strlen($bytes), 'block_size' => self::BLOCK,
+                'chunks' => static function () use ($bytes): \Generator {
+                    for ($offset = 0, $n = strlen($bytes); $offset < $n; $offset += self::BLOCK) {
+                        yield substr($bytes, $offset, self::BLOCK);
+                    }
+                }];
         }
-        ksort($entries, SORT_STRING);
+        return $this->saveSources($sources, $parent, false);
+    }
+
+    /**
+     * Prepared regular files only: caller must supply coherent, immutable captures, not live DBs.
+     * Each descriptor has path and optional block_size. Only bounded blocks and packs enter memory.
+     */
+    public function saveFiles(array $files, ?string $parent = null): array
+    {
+        if (count($files) > self::MAX_ENTRIES) throw new \InvalidArgumentException('Too many entries');
+        $sources = [];
+        foreach ($files as $name => $file) {
+            if (!self::name($name) || !is_array($file) || !is_string($file['path'] ?? null)
+                || !str_starts_with($file['path'], '/') || str_contains($file['path'], "\0")) {
+                throw new \InvalidArgumentException('Invalid file source');
+            }
+            $size = $file['block_size'] ?? self::BLOCK;
+            if (!in_array($size, self::BLOCK_SIZES, true)) throw new \InvalidArgumentException('Invalid block size');
+            $path = $file['path'];
+            clearstatcache(true, $path);
+            $stat = @lstat($path);
+            if ($stat === false || ($stat['mode'] & 0170000) !== 0100000 || !is_readable($path)) {
+                throw new \InvalidArgumentException('Source must be a readable regular file');
+            }
+            $sources[$name] = ['size' => $stat['size'], 'block_size' => $size,
+                'chunks' => static function () use ($path, $stat, $size): \Generator {
+                    $h = @fopen($path, 'rb');
+                    if (!$h) throw new \RuntimeException('Source open failed');
+                    try {
+                        self::sameFile($stat, fstat($h));
+                        for ($remaining = $stat['size']; $remaining > 0; $remaining -= strlen($part)) {
+                            $want = min($remaining, $size);
+                            $part = '';
+                            while (strlen($part) < $want) {
+                                $piece = fread($h, $want - strlen($part));
+                                if ($piece === false || $piece === '') throw new \RuntimeException('Source ended early');
+                                $part .= $piece;
+                            }
+                            yield $part;
+                        }
+                        if (fread($h, 1) !== '') throw new \RuntimeException('Source grew during capture');
+                        self::sameFile($stat, fstat($h));
+                        clearstatcache(true, $path);
+                        self::sameFile($stat, @lstat($path));
+                    } finally { fclose($h); }
+                }];
+        }
+        return $this->saveSources($sources, $parent, true);
+    }
+
+    private static function sameFile(array $expected, array|false $actual): void
+    {
+        foreach (['dev','ino','mode','size','mtime','ctime'] as $field) {
+            if ($actual === false || $expected[$field] !== $actual[$field]) throw new \RuntimeException('Source changed during capture');
+        }
+    }
+
+    private function saveSources(array $sources, ?string $parent, bool $stream): array
+    {
+        $limit = $stream ? self::MAX_STREAM_STATE : self::MAX_STATE;
+        $refLimit = $stream ? self::MAX_STREAM_REFS : self::MAX_REFS;
+        $total = $refs = 0;
+        foreach ($sources as $source) {
+            $total += $source['size'];
+            $refs += (int) ceil($source['size'] / $source['block_size']);
+            if ($source['size'] < 0 || $total > $limit || $refs > $refLimit) throw new \InvalidArgumentException('State exceeds bounds');
+        }
+        ksort($sources, SORT_STRING);
         $previous = $parent === null ? ['entries' => [], 'blocks' => []] : $this->manifest($parent);
-        $manifest = ['format' => self::FORMAT, 'parent' => $parent, 'entries' => [], 'blocks' => []];
+        $manifest = ['format' => $stream ? self::STREAM_FORMAT : self::FORMAT, 'parent' => $parent, 'entries' => [], 'blocks' => []];
         $pending = [];
         $pack = '';
         $new = $reused = $packs = $newBytes = 0;
@@ -139,10 +218,16 @@ final class Repository
             $pending = [];
             $packs++;
         };
-        foreach ($entries as $name => $bytes) {
+        foreach ($sources as $name => $source) {
             $blocks = [];
-            for ($offset = 0, $n = strlen($bytes); $offset < $n; $offset += self::BLOCK) {
-                $part = substr($bytes, $offset, self::BLOCK);
+            $digest = hash_init('sha256', HASH_HMAC, $this->idKey);
+            $length = 0;
+            foreach (($source['chunks'])() as $part) {
+                if (strlen($part) !== min($source['block_size'], $source['size'] - $length) || $part === '') {
+                    throw new \RuntimeException('Invalid source chunk');
+                }
+                $length += strlen($part);
+                hash_update($digest, $part);
                 $block = $this->id($part);
                 $blocks[] = $block;
                 if (isset($manifest['blocks'][$block]) || isset($pending[$block])) { $reused++; continue; }
@@ -157,10 +242,12 @@ final class Repository
                 $new++;
                 $newBytes += strlen($part);
             }
-            $manifest['entries'][$name] = ['size' => strlen($bytes), 'digest' => $this->id($bytes), 'blocks' => $blocks];
+            if ($length !== $source['size']) throw new \RuntimeException('Source length changed');
+            $manifest['entries'][$name] = ['size' => $length, 'digest' => hash_final($digest), 'blocks' => $blocks];
+            if ($stream) $manifest['entries'][$name]['block_size'] = $source['block_size'];
         }
         // Identical state is already committed: no new manifest or data is needed.
-        if ($parent !== null && $manifest['entries'] === $previous['entries']) {
+        if ($parent !== null && $manifest['format'] === $previous['format'] && $manifest['entries'] === $previous['entries']) {
             return ['state' => $parent, 'unchanged' => true, 'logical_bytes' => $total, 'new_blocks' => 0,
                 'reused_blocks' => $reused, 'new_packs' => 0, 'new_block_bytes' => 0];
         }
@@ -171,13 +258,11 @@ final class Repository
             'reused_blocks' => $reused, 'new_packs' => $packs, 'new_block_bytes' => $newBytes];
     }
 
-    /** No parent traversal, local index, original host, or filesystem writes. Read each used pack once. */
-    public function restore(string $state): array
+    /** Authenticate each pack once, yielding only referenced verified blocks. */
+    private function verifiedBlocks(array $m): \Generator
     {
-        $m = $this->manifest($state);
         $groups = [];
         foreach ($m['blocks'] as $block => $location) $groups[$location['pack']][$block] = $location;
-        $parts = [];
         foreach ($groups as $pack => $locations) {
             $compressed = $this->read('pack', $pack);
             $data = @gzuncompress($compressed, self::PACK);
@@ -187,9 +272,19 @@ final class Repository
                 if (strlen($part) !== $r['size'] || !hash_equals($block, $this->id($part))) {
                     throw new \RuntimeException('Block integrity mismatch');
                 }
-                $parts[$block] = $part;
+                yield $block => $part;
             }
         }
+    }
+
+    /** Bounded compatibility API; larger states must use restoreFiles. */
+    public function restore(string $state): array
+    {
+        $m = $this->manifest($state);
+        if (array_sum(array_column($m['entries'], 'size')) > self::MAX_STATE) {
+            throw new \RuntimeException('Use restoreFiles for large states');
+        }
+        $parts = iterator_to_array($this->verifiedBlocks($m));
         $result = [];
         foreach ($m['entries'] as $name => $entry) {
             $bytes = '';
@@ -201,4 +296,89 @@ final class Repository
         }
         return $result;
     }
+
+    /**
+     * Restore a complete state into a new private subdirectory of an exclusively controlled root.
+     * Scatter verified blocks to their logical offsets on disk, one pack GET at a time.
+     * No partial output is returned as a successful state; never overwrite existing files.
+     */
+    public function restoreFiles(string $state, string $root): array
+    {
+        $real = realpath($root);
+        if ($real === false || is_link($root) || !is_dir($real) || (fileperms($real) & 0077) !== 0) {
+            throw new \InvalidArgumentException('Restore root must be a private directory');
+        }
+        $m = $this->manifest($state);
+        // Reject file/directory conflicts before any output is created.
+        foreach ($m['entries'] as $name => $_) {
+            $prefix = dirname($name);
+            while ($prefix !== '.') {
+                if (isset($m['entries'][$prefix])) throw new \RuntimeException('Conflicting logical paths');
+                $prefix = dirname($prefix);
+            }
+        }
+        $id = bin2hex(random_bytes(16));
+        $stage = $real . '/.pending-' . $id;
+        $done = $real . '/restored-' . $id;
+        if (!mkdir($stage, 0700)) throw new \RuntimeException('Cannot create private restore directory');
+        $umask = umask(0077);
+        try {
+            $uses = [];
+            foreach ($m['entries'] as $name => $entry) {
+                $path = $stage . '/' . $name;
+                $dir = dirname($path);
+                if (!is_dir($dir) && !mkdir($dir, 0700, true)) throw new \RuntimeException('Cannot create restore directory');
+                $h = fopen($path, 'xb');
+                if (!$h) throw new \RuntimeException('Cannot create restored file');
+                try {
+                    if (!chmod($path, 0600) || !ftruncate($h, $entry['size'])) throw new \RuntimeException('Cannot allocate restored file');
+                } finally { fclose($h); }
+                $offset = 0;
+                foreach ($entry['blocks'] as $block) {
+                    $uses[$block][] = [$name, $offset];
+                    $offset += $m['blocks'][$block]['size'];
+                }
+            }
+            foreach ($this->verifiedBlocks($m) as $block => $part) {
+                foreach ($uses[$block] as [$name, $offset]) {
+                    $h = fopen($stage . '/' . $name, 'r+b');
+                    if (!$h) throw new \RuntimeException('Cannot open restored file');
+                    try {
+                        if (fseek($h, $offset) !== 0 || fwrite($h, $part) !== strlen($part) || !fflush($h)) {
+                            throw new \RuntimeException('Incomplete restore write');
+                        }
+                    } finally { fclose($h); }
+                }
+            }
+            unset($uses);
+            foreach ($m['entries'] as $name => $entry) {
+                $path = $stage . '/' . $name;
+                clearstatcache(true, $path);
+                $digest = hash_hmac_file('sha256', $path, $this->idKey);
+                if (filesize($path) !== $entry['size'] || $digest === false || !hash_equals($entry['digest'], $digest)) {
+                    throw new \RuntimeException('Entry integrity mismatch');
+                }
+                $h = fopen($path, 'r+b');
+                if (!$h) throw new \RuntimeException('Cannot sync restored file');
+                try { if (!fsync($h)) throw new \RuntimeException('Cannot sync restored file'); }
+                finally { fclose($h); }
+            }
+            if (file_exists($done) || is_link($done) || !rename($stage, $done)) throw new \RuntimeException('Cannot publish restored directory');
+            return ['state' => $state, 'path' => $done, 'entries' => count($m['entries']),
+                'logical_bytes' => array_sum(array_column($m['entries'], 'size'))];
+        } finally {
+            umask($umask);
+            if (is_dir($stage)) {
+                // Only this invocation's unadvertised private stage; do not follow links.
+                $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($stage, \FilesystemIterator::SKIP_DOTS),
+                    \RecursiveIteratorIterator::CHILD_FIRST);
+                foreach ($it as $file) {
+                    if ($file->isDir() && !$file->isLink()) rmdir($file->getPathname());
+                    else unlink($file->getPathname());
+                }
+                rmdir($stage);
+            }
+        }
+    }
+
 }
