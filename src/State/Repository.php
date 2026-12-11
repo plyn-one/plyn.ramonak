@@ -304,9 +304,21 @@ final class Repository
             throw new \RuntimeException('Use restoreFiles for large states');
         }
         $result = [];
-        foreach ($m['entries'] as $name => $entry) $result[$name] = str_repeat("\0", $entry['size']);
-        foreach ($this->verifiedWrites($m) as [$name,$offset,$part]) {
-            $result[$name] = substr_replace($result[$name], $part, $offset, strlen($part));
+        if ($m['format'] === self::REGION_FORMAT) {
+            foreach ($m['entries'] as $name => $entry) $result[$name] = '';
+            // Regional writes are sequential for each file.
+            foreach ($this->verifiedWrites($m) as [$name,$offset,$part]) {
+                if (strlen($result[$name]) !== $offset) throw new \RuntimeException('Invalid regional write order');
+                $result[$name] .= $part;
+            }
+        } else {
+            // Keep the earlier bounded bytes path; avoid repeated copying large strings.
+            $parts = iterator_to_array($this->verifiedBlocks($m));
+            foreach ($m['entries'] as $name => $entry) {
+                $bytes = '';
+                foreach ($entry['blocks'] as $block) $bytes .= $parts[$block];
+                $result[$name] = $bytes;
+            }
         }
         foreach ($m['entries'] as $name => $entry) {
             if (strlen($result[$name]) !== $entry['size'] || !hash_equals($entry['digest'], $this->id($result[$name]))) {
@@ -316,7 +328,7 @@ final class Repository
         return $result;
     }
 
-    /** A single recovery path for memory and private file output. */
+    /** Verified writes for private file output and regional bytes recovery. */
     private function verifiedWrites(array $m): \Generator
     {
         if ($m['format'] === self::REGION_FORMAT) {

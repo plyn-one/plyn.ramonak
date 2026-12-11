@@ -60,6 +60,7 @@ kola = "usie"
 "file:tests/StateRepositoryTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/StateWorkloadTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/StateRegionModel.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/StateRegionTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/StateStreamingTest.php" = { faza = "ściah", rola = "prajava" }
 "file:docs/state-experiment.md" = { faza = "ściah", rola = "prajava" }
 "file:src/Backup.php" = { faza = "ściah", rola = "prajava" }
