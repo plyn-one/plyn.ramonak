@@ -494,6 +494,22 @@ final class KernelTest extends TestCase
             'the organization speaks the language of the page');
     }
 
+    public function testAnOldAddressUnderAPrefixOrGluedToAnotherLeadsWhereTheOldOneDoes(): void
+    {
+        $this->page('asylum', 'page', '/uslugi/asylum', ['title' => 'Убежище']);
+        $this->op('redirect.import', ['redirects' => [['path' => '/services/asylum', 'target' => '/uslugi/asylum'],
+            ['path' => '/news', 'target' => '/uslugi/asylum'], ['path' => '/news/cat/gone-item', 'status' => 410]]]);
+        // the old engine served every page under /en/ too, and glued relative links to the page they stood on
+        foreach (['/en/services/asylum', '/news/news/services/asylum', '/news/cat/services/asylum/', '/news/news', '/en/news'] as $old) {
+            $r = $this->get($old);
+            $this->assertSame([301, 'https://example.test/uslugi/asylum'], [$r->status, $r->headers['Location'] ?? null], $old);
+        }
+        $this->assertSame(410, $this->get('/en/news/cat/gone-item')->status, 'gone under a prefix too');
+        $this->assertSame(404, $this->get('/somewhere/news')->status, 'one segment is guessed only after a language or itself');
+        $this->assertSame(404, $this->get('/x/uslugi/asylum')->status, "a page answers only at its own address");
+        $this->assertSame(404, $this->get('/en/nothing')->status);
+    }
+
     public function testTheAuditFindsWhatASearchEngineWould(): void
     {
         $this->page('home', 'home', '/', ['title' => 'Бюро', 'description' => 'Адвокаты']);

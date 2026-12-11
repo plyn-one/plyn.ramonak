@@ -153,6 +153,33 @@ final class StatsTest extends TestCase
         $this->assertSame(0, $this->k->collectStats()['requests']);
     }
 
+    public function testAddressesThatAnswerNothingToSearchRobotsOrLinksAreListedByTheAudit(): void
+    {
+        $t = $this->t0;
+        $editor = new Actor('m-2', 'davierany', 'claude');
+        $this->k->operations->run($this->site, $editor, 'redirect.set', ['path' => '/old/page', 'target' => '/en']);
+        $this->write(
+            // a feed the old site had, asked by a search robot twice; a page another site links to
+            $this->line($t, '/newsfeed.rss', '66.249.0.0', self::BOT, [], 404),
+            $this->line($t + 5, '/newsfeed.rss', '66.249.0.0', self::BOT, [], 404),
+            $this->line($t + 9, '/en/lost-page', '198.51.0.0', self::CHROME, ['Referer' => 'https://other.example/links'], 404),
+            // what scanners try, an address typed by hand, a form refused: no one is sent there
+            $this->line($t + 12, '/.env', '203.0.113.0', self::CHROME, ['Referer' => 'https://x.example/'], 404),
+            $this->line($t + 14, '/wp-login.php', '66.249.0.0', self::BOT, [], 404),
+            $this->line($t + 16, '/typed-by-hand', '198.51.0.0', self::CHROME, [], 404),
+            $this->line($t + 17, '/en/lost-page', '198.51.0.0', self::CHROME, ['Referer' => 'https://other.example/links'], 404, 'POST'),
+            // an old address under a prefix, lost before the engine learned to follow it
+            $this->line($t + 18, '/en/old/page', '66.249.0.0', self::BOT, [], 404),
+        );
+        $this->k->collectStats();
+        $missing = $this->op('seo.audit')['issues']['missing_addresses'];
+        $this->assertSame([['/newsfeed.rss', 2, 0], ['/en/lost-page', 0, 1]], array_map(fn ($m) => [$m['path'], $m['robots'], $m['linked']], $missing),
+            'what a robot or a link still finds nothing at; an address the engine now follows is no longer missing');
+        $this->assertSame('https://other.example/links', $missing[1]['referrer']);
+        $this->k->operations->run($this->site, $editor, 'redirect.set', ['path' => '/newsfeed.rss', 'target' => '/en']);
+        $this->assertSame(['/en/lost-page'], array_column($this->op('seo.audit')['issues']['missing_addresses'], 'path'), 'a redirect made ends the issue');
+    }
+
     public function testAcquisitionKeepsOriginalSignals(): void
     {
         $referrer = 'https://www.google.com/search?q=legal+help&unknown=one%2Btwo&unknown=three';

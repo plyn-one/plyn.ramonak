@@ -371,6 +371,15 @@ final class Kernel
             }
             return $this->searchPage($site, $lang, $request->query, $request->client);
         }
+        if ($route === null && ($old = $this->routes->oldSuffix($site, $path)) !== null) {
+            // an old address under a prefix or glued to another, as the engine before made them: where the old one leads
+            if ((int) $old['status'] === 410) {
+                $gone = $this->notFound($site, $site->language($path));
+                $gone->status = 410;
+                return $gone;
+            }
+            $route = $old;
+        }
         if ($route === null) {
             return $this->notFound($site, $site->language($path));
         }

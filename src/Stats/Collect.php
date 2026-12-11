@@ -23,6 +23,8 @@ final class Collect
     public const LAG = 120;
     /** bytes one run reads at most; the next goes on */
     public const MAX_BYTES = 50 * 1024 * 1024;
+    /** what is not a page, a feed or a sitemap when it answers 404: files of the look, and what scanners try */
+    private const NOT_MISSING = '~/\.|\.(php\d?|env|bak|old|orig|save|swp|sql|zip|gz|tar|tgz|7z|rar|ya?ml|ini|log|cfg|conf|json|js|mjs|map|css|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|txt|pdf|mp4|webm|mp3)$|(^|/)(wp-|wordpress|phpmyadmin|cgi-bin|actuator)~i';
     private const NOT_PAGES = '~\.(css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|xml|txt|json|webmanifest|pdf|zip|mp4|webm|mp3)$~i';
 
     private ?GeoIp $geo;
@@ -169,6 +171,10 @@ final class Collect
             return null;
         }
         $agent = self::header($r, 'User-Agent') ?? '';
+        if ((int) ($d['status'] ?? 0) === 404) {
+            $this->missing($site, $r, $at, $agent);
+            return null;
+        }
         if (Classify::robot($agent)) {
             return null;
         }
@@ -211,6 +217,36 @@ final class Collect
             $detail = Classify::mask(is_string($q['q'] ?? null) ? $q['q'] : '');
         }
         return $this->hit($site, $r, $at, $agent, $kind, $path, $detail, null, $query, $lang);
+    }
+
+    /**
+     * An address that answered 404 to a search robot, or to someone who came by a link: a page, a feed or a sitemap, not a
+     * file of the site's look nor what scanners try (.env, .php, wp-*), which no one links to.
+     */
+    private function missing(Site $site, array $r, int $at, string $agent): void
+    {
+        $path = rawurldecode((string) (parse_url((string) ($r['uri'] ?? ''), PHP_URL_PATH) ?? ''));
+        if (!in_array((string) ($r['method'] ?? ''), ['GET', 'HEAD'], true) || $path === '' || str_starts_with($path, '/_ramonak/')
+            || preg_match(self::NOT_MISSING, $path)) {
+            return;
+        }
+        foreach ((array) ($this->stats->config['assets'] ?? ['/assets/']) as $prefix) {
+            if (str_starts_with($path, (string) $prefix)) {
+                return;
+            }
+        }
+        $referrer = self::header($r, 'Referer') ?? '';
+        $robot = preg_match(Classify::SEARCH_ROBOT, $agent) === 1;
+        if (!$robot && ($referrer === '' || Classify::robot($agent))) {
+            return;
+        }
+        $path = mb_substr($path, 0, 191);
+        $set = $robot ? 'robots = robots + 1' : 'linked = linked + 1, referrer = ?';
+        $params = $robot ? [$at, $site->id, $path] : [mb_substr($referrer, 0, 191), $at, $site->id, $path];
+        if ($this->db->exec("UPDATE stat_missing SET {$set}, last_at = ? WHERE site_id = ? AND path = ?", $params) === 0) {
+            $this->db->exec('INSERT INTO stat_missing (site_id, path, robots, linked, first_at, last_at, referrer) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [$site->id, $path, $robot ? 1 : 0, $robot ? 0 : 1, $at, $at, $robot ? '' : mb_substr($referrer, 0, 191)]);
+        }
     }
 
     /** A form the site answered with 303: a lead when it kept what was sent, held while it doubts it, nothing when it kept nothing. */

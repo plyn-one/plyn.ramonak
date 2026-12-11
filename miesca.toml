@@ -11,6 +11,7 @@ kola = "usie"
 "dir:docs" = { faza = "dadzienaść", rola = "sens" }
 "file:docs/architecture.md" = { faza = "dadzienaść", rola = "sens" }
 "file:docs/prastora.md" = { faza = "dadzienaść", rola = "sens" }
+"file:docs/moving.md" = { faza = "dadzienaść", rola = "sens" }
 "file:composer.json" = { faza = "dadzienaść", rola = "prajava" }
 "file:samapravierka.ts" = { faza = "ściah", rola = "sens" }
 "file:composer.lock" = { faza = "ściah", rola = "prajava" }
@@ -151,5 +152,6 @@ kola = "usie"
 "file:migrations/009-stats-phrases.sql" = { faza = "ściah", rola = "prajava" }
 "file:migrations/010-stats-acquisition.sql" = { faza = "ściah", rola = "prajava" }
 "file:migrations/011-stats-arrivals.sql" = { faza = "ściah", rola = "prajava" }
+"file:migrations/012-stat-missing.sql" = { faza = "ściah", rola = "prajava" }
 "file:templates/vynik/phrases.twig" = { faza = "ściah", rola = "prajava" }
 "file:templates/vynik/phrase-table.twig" = { faza = "ściah", rola = "prajava" }

@@ -10,6 +10,9 @@ namespace Ramonak\Stats;
  */
 final class Classify
 {
+    /** The robots of search engines, whose 404s show what a search engine knows of a site and finds no more. */
+    public const SEARCH_ROBOT = '~googlebot|yandexbot|yandexmobilebot|bingbot|applebot|duckduckbot|baiduspider|seznambot|qwantbot|petalbot|yeti/~i';
+
     /** Robots, tools and previews that name themselves so. */
     private const ROBOT = '~bot\b|bot/|crawl|spider|slurp|scrape|fetch|preview|monitor|uptime|check|scan|lighthouse|pagespeed|headless|phantom|'
         . 'curl|wget|python|httpx|aiohttp|go-http|okhttp|java/|libwww|perl|ruby|node-fetch|axios|guzzle|postman|insomnia|facebookexternalhit|'

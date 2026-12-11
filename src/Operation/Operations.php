@@ -677,7 +677,8 @@ final class Operations
     /**
      * What a search engine would find wrong in what is published: pages no other page links to, internal links that lead
      * nowhere or through a redirect, missing, duplicate or overlong titles and descriptions, a missing date where the kind
-     * has one, machine translations waiting for review.
+     * has one, machine translations waiting for review, and addresses that answered 404 to a search robot or to a link
+     * lately (where the installation keeps statistics) and still answer nothing.
      */
     private function seoAudit(Site $site, Actor $actor, array $input): array
     {
@@ -690,7 +691,8 @@ final class Operations
         }
         $inbound = [];
         $issues = ['broken_links' => [], 'links_through_redirect' => [], 'title_missing' => [], 'title_too_long' => [], 'title_duplicate' => [],
-            'description_missing' => [], 'description_too_long' => [], 'date_missing' => [], 'orphans' => [], 'machine_waiting_review' => []];
+            'description_missing' => [], 'description_too_long' => [], 'date_missing' => [], 'orphans' => [], 'machine_waiting_review' => [],
+            'missing_addresses' => []];
         $titles = [];
         $hosts = array_keys($site->domains);
         foreach ($pages as $p) {
@@ -745,6 +747,20 @@ final class Operations
             if (!isset($inbound[$p['path']]) && !in_array($p['path'], $homes, true)) {
                 $issues['orphans'][] = $p['path'];
             }
+        }
+        // addresses that answered nothing to a search robot or to a link in the last 30 days and still answer nothing
+        foreach ($this->db->all('SELECT path, robots, linked, last_at, referrer FROM stat_missing WHERE site_id = ? AND last_at >= ?
+            ORDER BY robots + linked DESC, last_at DESC LIMIT 200', [$site->id, $this->db->now() - 30 * 86400]) as $m) {
+            try {
+                $path = Routes::normalize((string) $m['path']);
+            } catch (OperationError) {
+                $path = null;
+            }
+            if ($path !== null && ($this->routes->resolve($site, $path) !== null || $this->routes->oldSuffix($site, $path) !== null)) {
+                continue;
+            }
+            $issues['missing_addresses'][] = ['path' => $m['path'], 'robots' => (int) $m['robots'], 'linked' => (int) $m['linked'],
+                'last' => gmdate('Y-m-d', (int) $m['last_at'])] + ($m['referrer'] !== '' ? ['referrer' => $m['referrer']] : []);
         }
         // review waits only where the site asks for it
         if (\Ramonak\Content\Indexing::reviewsNeeded($site) === 0) {

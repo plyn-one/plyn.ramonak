@@ -158,7 +158,11 @@ A request is resolved: domain to site (an alias redirects to the primary domain)
 A site may give every language its prefix (`/ru/…`, `/en/…`); then its root `/` sends a visitor (302, `Vary:
 Accept-Language`, never built as a file) to the first of their browser's languages it has, else to its default language,
 which a search engine also gets; the home pages name the root as `x-default`, other pages the version in the default
-language. Old addresses without a prefix are kept as 301s to their new pages.
+language. Old addresses without a prefix are kept as 301s to their new pages. An unknown address whose last segments
+are a redirected old address (an earlier engine's copy of its pages under a language prefix, `/en/news/x` beside
+`/news/x`, or its relative links glued to the page they stood on, `/news/news/x`) answers as that old address does; one
+segment is taken so only after a language-like prefix or itself, and a page answers only at its own address. Moving a
+site: docs/moving.md.
 A route to an item renders its published version with the kind's template; a redirect answers with its code; nothing
 found answers 404 with the site's page for it.
 
@@ -227,7 +231,10 @@ preloaded from the head with its srcset and sizes. A picture in the columns of a
 sizes, from the frames the page's core declares (Media\Layout: data-x, data-xp, data-xw, nested canvases), and a lazy one
 begins them with auto, so a browser that lays it out first takes the width it has; sizes written in the template stay. The operation `seo.audit` lists what a
 search engine would find wrong in what is published: pages no text links to, links that lead nowhere or through a
-redirect, missing, duplicate or overlong titles and descriptions, missing dates, machine translations waiting for review.
+redirect, missing, duplicate or overlong titles and descriptions, missing dates, machine translations waiting for review,
+and, where the installation keeps statistics, the addresses that answered 404 in the last 30 days to a search engine's
+robot or to someone who came by a link and still answer nothing (`missing_addresses`, from the access log; what
+scanners try is left out).
 
 Left out on purpose, as outdated or of no effect: the Host and Crawl-delay directives of robots.txt (Yandex reads 301s
 and its Webmaster settings), Yandex's Original texts (closed), keyword density and the keywords meta tag, a canonical of

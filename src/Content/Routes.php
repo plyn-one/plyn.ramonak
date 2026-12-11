@@ -31,6 +31,31 @@ final class Routes
             WHERE r.site_id = ? AND r.path = ?', [$site->id, $path]);
     }
 
+    /**
+     * The old address an unknown one ends with, as an earlier engine made them: the same pages under a language prefix
+     * (/en/news/x beside /news/x) or links glued to the page they stood on (/news/news/x, /news/a/services/y). The longest
+     * redirected path (301, 302 or gone, 410) its last segments equal; one of a single segment only after a language-like
+     * prefix or itself (/en/contacts, /news/news). Never the path of a page: a page answers only at its own address.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function oldSuffix(Site $site, string $path): ?array
+    {
+        $segments = explode('/', trim($path, '/'));
+        $n = count($segments);
+        for ($i = 1; $i < $n && $i <= 8; $i++) {
+            $tail = array_slice($segments, $i);
+            if (count($tail) === 1 && !($i === 1 && (preg_match('/^[a-z]{2}(-[a-z]{2,4})?$/D', $segments[0]) || $segments[0] === $tail[0]))) {
+                continue;
+            }
+            $route = $this->resolve($site, '/' . implode('/', $tail));
+            if ($route !== null && in_array((int) $route['status'], [301, 302, 410], true)) {
+                return $route;
+            }
+        }
+        return null;
+    }
+
     /** The home path of a language: its prefix alone, or / for the language without one. */
     public function homePath(Site $site, string $lang): string
     {
