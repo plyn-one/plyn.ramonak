@@ -115,7 +115,7 @@ cross-region deduplication. No prior data reads on save; a manifest read and pub
 Restore reconstructs actual bytes using only the selected manifest and at most two objects
 per region, verifies region hashes, and compares all reconstructed bytes in the workload.
 The objects are actual compressed bytes plus random 28-byte size overhead, NOT encrypted
-or a proposed production format. The experiment is memory-bound and uses synthetic data only.
+or a proposed production format. The experiment uses synthetic data only, with one automatically closed temporary object file per model. The manifest and active recovery bytes are held in memory.
 
 StateWorkloadTest compares the models on the same 30 actual SQLite / ordered SQL / media
 states as v2, then on 180 synthetic page-like states (hot and scattered changes, truncation,

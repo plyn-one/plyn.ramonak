@@ -13,6 +13,8 @@ final class StateRegionModel
 {
     private const BLOCK = 16384;
     private array $objects = [];
+    /** @var resource */
+    private $file;
     private array $sizes = [];
     private array $history = [];
     private array $stats = ['save_get'=>0,'save_put'=>0,'write_bytes'=>0,'save_read_bytes'=>0,
@@ -27,6 +29,13 @@ final class StateRegionModel
         if (!in_array($region,[1048576,4194304],true) || $threshold < 0 || $threshold > 1) {
             throw new \InvalidArgumentException('Invalid experimental layout');
         }
+        $this->file=tmpfile();
+        if (!$this->file) throw new \RuntimeException('Cannot open private model file');
+    }
+
+    public function __destruct()
+    {
+        if (is_resource($this->file)) fclose($this->file);
     }
 
     private function put(string $payload): string
@@ -34,17 +43,30 @@ final class StateRegionModel
         // Model the size, NOT the security, of the randomized envelope.
         $bytes = random_bytes(28).$payload;
         $id = hash('sha256',$bytes);
-        $this->objects[$id] = $bytes;
+        if (fseek($this->file,0,SEEK_END)!==0) throw new \RuntimeException('Model seek failed');
+        $offset=ftell($this->file);
+        if ($offset===false || fwrite($this->file,$bytes)!==strlen($bytes)) throw new \RuntimeException('Model write failed');
+        $this->objects[$id]=$offset;
         $this->sizes[$id] = strlen($bytes);
         $this->stats['save_put']++;
         $this->stats['write_bytes'] += strlen($bytes);
         return $id;
     }
 
+    private function raw(string $id): string
+    {
+        $offset=$this->objects[$id]??throw new \RuntimeException('Missing model object');
+        if (fseek($this->file,$offset)!==0) throw new \RuntimeException('Model seek failed');
+        $bytes=stream_get_contents($this->file,$this->sizes[$id]);
+        if ($bytes===false || strlen($bytes)!==$this->sizes[$id] || !hash_equals($id,hash('sha256',$bytes))) {
+            throw new \RuntimeException('Model object identity mismatch');
+        }
+        return $bytes;
+    }
+
     private function get(string $id): string
     {
-        $bytes = $this->objects[$id] ?? throw new \RuntimeException('Missing model object');
-        if (!hash_equals($id,hash('sha256',$bytes))) throw new \RuntimeException('Model object identity mismatch');
+        $bytes=$this->raw($id);
         $this->gets++;
         $this->read+=strlen($bytes);
         return substr($bytes,28);
@@ -213,7 +235,7 @@ final class StateRegionModel
         }
         $reachable=$keep;
         foreach (array_keys($keep) as $id) {
-            $m=json_decode(substr($this->objects[$id],28),true,64,JSON_THROW_ON_ERROR);
+            $m=json_decode(substr($this->raw($id),28),true,64,JSON_THROW_ON_ERROR);
             foreach ($m['entries'] as $list) foreach ($list as $r) {
                 $reachable[$r['basis']]=true;
                 if ($r['patch']!==null) $reachable[$r['patch']]=true;
