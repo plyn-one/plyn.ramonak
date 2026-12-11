@@ -1,0 +1,201 @@
+<?php
+declare(strict_types=1);
+
+namespace Ramonak\Tests;
+
+use PHPUnit\Framework\TestCase;
+use Ramonak\State\DirectoryStore;
+use Ramonak\State\Repository;
+
+/** Reproducible, wholly synthetic 30-state workload; never opens a configured installation. */
+final class StateWorkloadTest extends TestCase
+{
+    private static function bytes(string $seed, int $n): string
+    {
+        $out = '';
+        for ($i = 0; strlen($out) < $n; $i++) $out .= hash('sha256', $seed . ':' . $i, true);
+        return substr($out, 0, $n);
+    }
+
+    private static function body(int $id, int $day): string
+    {
+        return str_repeat('Synthetic article paragraph about application state. ', 4)
+            . bin2hex(self::bytes("$id:$day", 90 + ($id * 17 + $day * 31) % 320));
+    }
+
+    private static function capture(\SQLite3 $db, string $path, array $media, int $revision): array
+    {
+        $to = new \SQLite3($path);
+        try {
+            self::assertTrue($db->backup($to));
+            self::assertSame('ok', $to->querySingle('PRAGMA integrity_check'));
+        } finally { $to->close(); }
+        $bytes = file_get_contents($path);
+        unlink($path);
+        $sql = "CREATE TABLE article(id INTEGER PRIMARY KEY, body TEXT);\n";
+        $rows = $db->query('SELECT id,body FROM article ORDER BY id');
+        while ($row = $rows->fetchArray(SQLITE3_ASSOC)) {
+            $sql .= 'INSERT INTO article VALUES(' . $row['id'] . ",'" . \SQLite3::escapeString($row['body']) . "');\n";
+        }
+        $rows->finalize();
+        return ['db/main.sqlite' => $bytes, 'db/ordered.sql' => $sql,
+            'config/site.json' => json_encode(['revision' => $revision, 'language' => 'en'], JSON_THROW_ON_ERROR)] + $media;
+    }
+
+    /** Layout-only comparison: neither an alternate encrypted format nor its performance benchmark.
+     * Same parent-only dedup, full pack reads at restore. Count new raw/compressed pack bytes,
+     * not encrypted manifests, headers or provider requests. */
+    private static function layout(array $entries, array &$previous, int $size, int $packLimit, bool $cdc): array
+    {
+        static $gear = null;
+        if ($gear === null) {
+            $gear = [];
+            for ($i=0; $i<256; $i++) $gear[] = unpack('N', hash('sha256', 'gear:'.$i, true))[1];
+        }
+        $current = [];
+        $pack = '';
+        $new = $packed = $packs = $refs = 0;
+        $flush = static function () use (&$pack, &$packed, &$packs): void {
+            if ($pack === '') return;
+            $packed += strlen(gzcompress($pack,3));
+            $packs++;
+            $pack = '';
+        };
+        foreach ($entries as $bytes) {
+            $n = strlen($bytes);
+            $start = 0;
+            while ($start < $n) {
+                if (!$cdc) $end = min($n,$start+$size);
+                else {
+                    $end = $start;
+                    $h = 0;
+                    $max = min($n,$start+4*$size);
+                    while ($end < $max) {
+                        $h = (($h << 1) + $gear[ord($bytes[$end])]) & 0xffffffff;
+                        $end++;
+                        if ($end-$start >= intdiv($size,4) && ($h & ($size-1)) === 0) break;
+                    }
+                }
+                $part = substr($bytes,$start,$end-$start);
+                $id = hash('sha256',$part);
+                $refs++;
+                if (!isset($current[$id]) && !isset($previous[$id])) {
+                    if (strlen($pack)+strlen($part)>$packLimit) $flush();
+                    $pack .= $part;
+                    $new += strlen($part);
+                }
+                $current[$id] = true;
+                $start=$end;
+            }
+        }
+        $flush();
+        $previous=$current;
+        return ['new_raw'=>$new,'compressed'=>$packed,'packs'=>$packs,'refs'=>$refs];
+    }
+
+    public function testThirtyStatesWithDatabaseAndMedia(): void
+    {
+        $root = sys_get_temp_dir().'/state-workload-'.bin2hex(random_bytes(8));
+        mkdir($root,0700);
+        mkdir($root.'/objects',0700);
+        $db = new \SQLite3($root.'/live.sqlite');
+        $key = random_bytes(32);
+        $media = [];
+        for ($i=0;$i<8;$i++) $media['media/image-'.$i] = self::bytes('media-'.$i, 196608);
+        $variants = ['fixed16k-4m'=>[16384,4194304,false], 'fixed64k-4m'=>[65536,4194304,false],
+            'fixed256k-4m'=>[262144,4194304,false], 'fixed1m-4m'=>[1048576,4194304,false],
+            'fixed64k-1m'=>[65536,1048576,false], 'cdc64k-4m'=>[65536,4194304,true]];
+        $previous = $estimates = [];
+        foreach ($variants as $name=>$v) {
+            $previous[$name]=[];
+            $estimates[$name]=['new_raw'=>0,'compressed'=>0,'packs'=>0,'max_refs'=>0];
+        }
+        $parent=null;
+        $totals=['logical_bytes'=>0,'new_raw'=>0,'read_bytes'=>0,'written_bytes'=>0,'save_get'=>0,'save_put'=>0,
+            'restore_get'=>0,'restore_read_bytes'=>0,'unchanged'=>0,'max_restore_get'=>0];
+        $saveMs=$restoreMs=[];
+        $firstSize=0;
+        try {
+            $db->exec('PRAGMA journal_mode=WAL; CREATE TABLE article(id INTEGER PRIMARY KEY,body TEXT)');
+            $insert=$db->prepare('INSERT OR REPLACE INTO article VALUES(:id,:body)');
+            $write=static function(int $id,int $day) use ($insert):void {
+                $insert->bindValue(':id',$id,SQLITE3_INTEGER);
+                $insert->bindValue(':body',self::body($id,$day),SQLITE3_TEXT);
+                $insert->execute()->finalize();
+                $insert->reset();
+            };
+            $db->exec('BEGIN');
+            for($i=1;$i<=1600;$i++) $write($i,0);
+            $db->exec('COMMIT');
+            $revision=0;
+            for($day=0;$day<30;$day++) {
+                if ($day>0 && $day%7!==0) {
+                    $db->exec('BEGIN');
+                    for($i=0;$i<5;$i++) $write(1+(($day*53+$i*317)%1600),$day);
+                    if($day%5===0) $write(1600+$day,$day);
+                    if($day===15) $db->exec('DELETE FROM article WHERE id BETWEEN 50 AND 79');
+                    $db->exec('COMMIT');
+                    if($day===15) $db->exec('VACUUM');
+                    if($day%6===0) $media['media/image-'.($day%8)] = self::bytes('changed-'.$day,196608);
+                    if($day%9===0) $revision++;
+                }
+                $entries=self::capture($db,$root.'/capture.sqlite',$media,$revision);
+                ksort($entries,SORT_STRING);
+                $store=new DirectoryStore($root.'/objects');
+                $before=hrtime(true);
+                $result=(new Repository($store,$key))->save($entries,$parent);
+                $saveMs[]=(hrtime(true)-$before)/1e6;
+                $c=$store->counters();
+                self::assertSame($parent===null?0:1,$c['gets']);
+                if($result['unchanged']) self::assertSame(0,$c['puts']);
+                else self::assertSame($result['new_packs']+1,$c['puts']);
+                $totals['logical_bytes']+=$result['logical_bytes'];
+                $totals['new_raw']+=$result['new_block_bytes'];
+                $totals['read_bytes']+=$c['read_bytes'];
+                $totals['written_bytes']+=$c['written_bytes'];
+                $totals['save_get']+=$c['gets'];
+                $totals['save_put']+=$c['puts'];
+                $totals['unchanged']+=(int)$result['unchanged'];
+                if($day===0) $firstSize=$result['logical_bytes'];
+                $parent=$result['state'];
+                $store=new DirectoryStore($root.'/objects');
+                $before=hrtime(true);
+                $restored=(new Repository($store,$key))->restore($parent);
+                $restoreMs[]=(hrtime(true)-$before)/1e6;
+                self::assertSame($entries,$restored);
+                // Open the actual restored database independently, not only compare bytes.
+                file_put_contents($root.'/restored.sqlite',$restored['db/main.sqlite']);
+                $check=new \SQLite3($root.'/restored.sqlite',SQLITE3_OPEN_READONLY);
+                self::assertSame('ok',$check->querySingle('PRAGMA integrity_check'));
+                self::assertSame($db->querySingle('SELECT count(*) FROM article'),$check->querySingle('SELECT count(*) FROM article'));
+                $check->close();
+                unlink($root.'/restored.sqlite');
+                $c=$store->counters();
+                $totals['restore_get']+=$c['gets'];
+                $totals['restore_read_bytes']+=$c['read_bytes'];
+                $totals['max_restore_get']=max($totals['max_restore_get'],$c['gets']);
+                unset($restored);
+                foreach($variants as $name=>[$size,$pack,$cdc]) {
+                    $e=self::layout($entries,$previous[$name],$size,$pack,$cdc);
+                    foreach(['new_raw','compressed','packs'] as $k) $estimates[$name][$k]+=$e[$k];
+                    $estimates[$name]['max_refs']=max($estimates[$name]['max_refs'],$e['refs']);
+                }
+            }
+            self::assertSame($totals['new_raw'],$estimates['fixed256k-4m']['new_raw']);
+            self::assertSame(29,$totals['save_get']);
+            self::assertLessThan($totals['logical_bytes'],$totals['new_raw']);
+            sort($saveMs);sort($restoreMs);
+            fwrite(STDERR,"\nSTATE_WORKLOAD ".json_encode(['states'=>30,'first_bytes'=>$firstSize,
+                'actual'=>$totals,'median_save_ms'=>round(($saveMs[14]+$saveMs[15])/2,1),
+                'median_restore_ms'=>round(($restoreMs[14]+$restoreMs[15])/2,1),
+                'process_peak_bytes'=>memory_get_peak_usage(true),'layouts'=>$estimates],JSON_THROW_ON_ERROR)."\n");
+        } finally {
+            $db->close();
+            foreach(glob($root.'/objects/*') as $f) unlink($f);
+            foreach(glob($root.'/objects/.pending-*') as $f) unlink($f);
+            rmdir($root.'/objects');
+            foreach(glob($root.'/*') as $f) unlink($f);
+            rmdir($root);
+        }
+    }
+}

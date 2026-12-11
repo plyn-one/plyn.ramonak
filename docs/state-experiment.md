@@ -61,3 +61,7 @@ Synthetic tests count logical object calls, not actual B2 transactions:
 
 These are falsifiable operation-count expectations, not measured provider cost or a Restic
 performance comparison. No live data or cloud credentials belong in this experiment.
+
+## Reproducible workload
+
+`vendor/bin/phpunit tests/StateWorkloadTest.php` runs thirty synthetic states, including an online SQLite backup, ordered SQL export (not a MariaDB server dump), media and configuration. It checks every restored database independently and prints STATE_WORKLOAD counters, bytes, timings and process peak memory. Alternative fixed-size and rolling-gear chunk layouts use the same parent-only dedup and pack compression in a local accounting model; they are not implemented recovery formats, timings or cloud billing measurements. Both database representations are intentionally included to compare their behavior in a single repeatable stress workload. The production Restic service is unchanged.
