@@ -16,7 +16,7 @@ declare(strict_types=1);
 //                                 Klučnik gives one; for the installation's administrator
 //   search:sync [limit]           bring the search of the sites that declare it up to their publications (jobs:run does too)
 //   search:embed [limit]          give the documents of the search their meaning by the model of search_embeddings (jobs:run does too)
-//   backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot>  encrypted disaster recovery
+//   backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot> | backup:maintenance --dry-run|--apply  encrypted disaster recovery
 //   storage:status                inventory of managed private workspaces and old backups
 //   storage:create <kind> <task> <purpose>  create work, backup or migration workspace
 //   storage:finish <id>           complete workspace and start retention
@@ -48,7 +48,7 @@ $args = array_slice($argv, 1);
 $out = fn ($v) => fwrite(STDOUT, json_encode($v, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
 
 try {
-    if (in_array($args[0] ?? '', ['backup:init','backup:run','backup:due','backup:status','backup:verify','backup:restore'], true)) {
+    if (in_array($args[0] ?? '', ['backup:init','backup:run','backup:due','backup:status','backup:verify','backup:restore','backup:maintenance'], true)) {
         // Recovery must not depend on the live database being available.
         try {
             $backup = new Ramonak\Backup($config, $installation);
@@ -58,6 +58,11 @@ try {
                 'backup:due' => $backup->due(),
                 'backup:status' => $backup->status(),
                 'backup:verify' => $backup->verify(),
+                'backup:maintenance' => match ($args[1] ?? '--dry-run') {
+                    '--dry-run' => $backup->maintenance(),
+                    '--apply' => $backup->maintenance(true, json_decode((string) stream_get_contents(STDIN, 16385), true)),
+                    default => throw new Ramonak\OperationError('backup_maintenance_mode', 'Use --dry-run or --apply', 422),
+                },
                 'backup:restore' => $backup->restore($args[1] ?? ''),
             });
         } catch (Ramonak\OperationError $e) { throw $e; }

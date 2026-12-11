@@ -97,12 +97,13 @@ final class Backup
         }
     }
 
-    private function restic(array $args): string
+    private function restic(array $args, ?array $credential = null, bool $repositoryLock = false): string
     {
         // Each installation's key is bound to this exact prefix. Never accept a repository URL from a CLI caller.
-        return $this->command([$this->restic, '--no-lock', '--no-cache', '--password-file', $this->password,
+        $key = $credential ?? $this->credential;
+        return $this->command([$this->restic, ...($repositoryLock ? [] : ['--no-lock']), '--no-cache', '--password-file', $this->password,
             '-r', 'b2:' . $this->credential['bucket'] . ':' . $this->credential['prefix'] . 'restic', ...$args],
-            ['B2_ACCOUNT_ID' => $this->credential['key_id'], 'B2_ACCOUNT_KEY' => $this->credential['application_key']]);
+            ['B2_ACCOUNT_ID' => $key['key_id'], 'B2_ACCOUNT_KEY' => $key['application_key']]);
     }
 
     public function init(): array
@@ -359,6 +360,68 @@ final class Backup
                 // Staging is finished even on failure; it is not an authoritative backup.
                 $this->storage->finish($workspace['id']);
             }
+    }
+
+    /** Policy groups by stable host rather than the changing database staging path.
+     * An independent short-lived key is accepted only for apply, through stdin, not a file or argument.
+     * No maintenance proceeds without a recent successful backup and a valid plan protecting the latest two.
+     */
+    public function maintenance(bool $apply = false, ?array $key = null): array
+    {
+        return $this->locked(function () use ($apply, $key): array {
+            $snapshots = $this->snapshots();
+            $s = $this->state();
+            $latest = $snapshots[0]['id'] ?? null;
+            if (count($snapshots) < 2 || !$latest || $s['snapshot'] !== $latest
+                || $s['last_success'] === null || $s['last_success'] < $this->now() - 30 * 3600
+                || $s['last_success'] > $this->now() + 300 || $s['last_error'] !== null) {
+                throw new OperationError('backup_maintenance_stale', 'Maintenance requires two snapshots and a recent confirmed successful backup', 409);
+            }
+            $policy = ['forget', '--dry-run', '--json', '--group-by', 'host', '--tag', 'ramonak',
+                '--keep-last', '2', '--keep-daily', '7', '--keep-weekly', '4', '--keep-monthly', '3'];
+            $groups = json_decode($this->restic($policy), true);
+            $all = array_column($snapshots, 'id');
+            $keep = $remove = [];
+            if (!is_array($groups) || !array_is_list($groups) || !$groups) {
+                throw new OperationError('backup_maintenance_plan', 'Invalid retention plan', 502);
+            }
+            foreach ($groups as $g) {
+                if (($g['host'] ?? null) !== 'ramonak' || !is_array($g['keep'] ?? null)
+                    || (!is_array($g['remove'] ?? null) && ($g['remove'] ?? null) !== null)) {
+                    throw new OperationError('backup_maintenance_plan', 'Invalid retention group', 502);
+                }
+                array_push($keep, ...array_column($g['keep'], 'id'));
+                array_push($remove, ...array_column($g['remove'] ?? [], 'id'));
+            }
+            $partition = array_merge($keep, $remove);
+            if (count($partition) !== count($all) || count(array_unique($partition)) !== count($all)
+                || array_diff($partition, $all) || array_diff(array_slice($all, 0, 2), $keep)) {
+                throw new OperationError('backup_maintenance_plan', 'Retention plan does not protect the latest two or match the repository', 409);
+            }
+            $result = ['mode' => $apply ? 'apply' : 'dry-run', 'snapshots' => count($all), 'keep' => count($keep),
+                'eligible' => count($remove), 'removed' => 0, 'repository_verified' => false];
+            if (!$apply) return $result;
+            // The controller provisions exactly this repository's data prefix, never the corporate key.
+            if (!is_array($key) || !preg_match('/^[A-Za-z0-9]{10,100}$/D', (string) ($key['key_id'] ?? ''))
+                || !preg_match('~^[A-Za-z0-9+/_=-]{16,256}$~D', (string) ($key['application_key'] ?? ''))
+                || ($key['bucket'] ?? null) !== $this->credential['bucket']
+                || ($key['prefix'] ?? null) !== $this->credential['prefix'] . 'restic/'
+                || ($key['key_id'] ?? null) === $this->credential['key_id']) {
+                throw new OperationError('backup_maintenance_key', 'A separate repository-scoped maintenance credential is required', 409);
+            }
+            $this->restic(['check', '--read-data']);
+            if ($remove) {
+                // Both the local release lock and Restic's repository lock protect this exact plan.
+                $this->restic(['forget', ...$remove], $key, true);
+                $this->restic(['prune'], $key, true);
+                $this->restic(['check', '--read-data']);
+            }
+            $remaining = array_column($this->snapshots(), 'id');
+            if (count($remaining) !== count($keep) || array_diff($remaining, $keep) || array_diff($keep, $remaining)) {
+                throw new OperationError('backup_maintenance_result', 'Post-maintenance snapshot set differs from the checked plan', 502);
+            }
+            return array_replace($result, ['removed' => count($remove), 'repository_verified' => true]);
+        });
     }
 
     public function verify(): array

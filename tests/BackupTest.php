@@ -161,4 +161,59 @@ final class BackupTest extends TestCase
         $b->restore($this->id);
     }
 
+
+    public function testMaintenanceProtectsRecentSnapshotsAndUsesSeparateKey(): void
+    {
+        $this->backup()->run();
+        $newest = $this->snapshot;
+        $old = array_replace($newest, ['id' => str_repeat('c', 64), 'time' => '2026-12-10T00:00:00Z']);
+        $older = array_replace($newest, ['id' => str_repeat('d', 64), 'time' => '2026-10-01T00:00:00Z']);
+        $snapshots = [$newest, $old, $older];
+        $badPlan = true;
+        $removed = 0;
+        $checked = 0;
+        $key = ['key_id' => 'FixtureMaintKey001', 'application_key' => 'synthetic-maintenance-secret', 'bucket' => 'fixture-backups', 'prefix' => 'site/a/restic/'];
+        $b = new Backup(new Config($this->config), $this->base, function (array $args, array $env) use (&$snapshots, &$badPlan, &$removed, &$checked, $newest, $old, $older, $key): string {
+            if (in_array('snapshots', $args, true)) return json_encode($snapshots);
+            if (in_array('--dry-run', $args, true)) {
+                $this->assertContains('--group-by', $args);
+                $this->assertContains('--keep-daily', $args);
+                $this->assertContains('--keep-weekly', $args);
+                $this->assertContains('--keep-monthly', $args);
+                $this->assertContains('--no-lock', $args);
+                return json_encode([['host' => 'ramonak', 'keep' => $badPlan ? [$old, $older] : [$newest, $old],
+                    'remove' => [$badPlan ? $newest : $older]]]);
+            }
+            if (in_array('forget', $args, true)) {
+                $this->assertNotContains('--no-lock', $args);
+                $this->assertSame($key['application_key'], $env['B2_ACCOUNT_KEY']);
+                $this->assertContains($older['id'], $args);
+                $this->assertNotContains($newest['id'], $args);
+                $this->assertNotContains($old['id'], $args);
+                $snapshots = [$newest, $old];
+                $removed++;
+            }
+            if (in_array('prune', $args, true)) {
+                $this->assertNotContains('--no-lock', $args);
+                $this->assertSame($key['application_key'], $env['B2_ACCOUNT_KEY']);
+            }
+            if (in_array('check', $args, true)) $checked++;
+            return '';
+        }, fn (): int => $this->now);
+        try { $b->maintenance(); $this->fail('unsafe retention plan'); }
+        catch (OperationError $e) { $this->assertSame('backup_maintenance_plan', $e->error); }
+        $badPlan = false;
+        $this->assertSame(1, $b->maintenance()['eligible']);
+        $this->assertSame(0, $removed);
+        try { $b->maintenance(true, array_replace($key, ['prefix' => 'other/'])); $this->fail('wrong scope'); }
+        catch (OperationError $e) { $this->assertSame('backup_maintenance_key', $e->error); }
+        $result = $b->maintenance(true, $key);
+        $this->assertSame(1, $result['removed']);
+        $this->assertTrue($result['repository_verified']);
+        $this->assertSame(2, $checked);
+        $this->assertSame(1, $removed);
+        $this->now += 31 * 3600;
+        $this->expectException(OperationError::class);
+        $b->maintenance(true, $key);
+    }
 }
