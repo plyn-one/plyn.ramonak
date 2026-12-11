@@ -10,7 +10,7 @@ use Ramonak\Sites;
 
 /**
  * Visits from the web server's access log (JSON lines of Caddy: ts, status, request{client_ip, method, host, uri,
- * headers}), read on from where the last run stopped, a log rotated meanwhile finished first. A request counts when it
+ * headers}, or user_agent beside a request without headers), read on from where the last run stopped, a log rotated meanwhile finished first. A request counts when it
  * is a page of a site, sent whole (200, or 304 to a browser that has it), to a browser that says its language
  * (Accept-Language, which browsers send and most robots do not) or loads the site's own styles and scripts within a minute,
  * and does not name itself a robot. A form sent (POST, answered 303) counts when the site kept what it sent: as a lead,
@@ -107,6 +107,10 @@ final class Collect
             $pos = $nl + 1;
             $d = json_decode($raw, true);
             $r = is_array($d) ? ($d['request'] ?? null) : null;
+            if (is_array($r) && self::header($r, 'User-Agent') === null && is_string($d['user_agent'] ?? null)) {
+                // a log that keeps no headers of the request, only its agent beside it (Uberspace since 10 December 2026)
+                $r['headers'] = (array) ($r['headers'] ?? []) + ['User-Agent' => [$d['user_agent']]];
+            }
             $at = is_array($r) ? strtotime((string) ($d['ts'] ?? '')) : false;
             if ($at === false || !is_array($r)) {
                 if (!$young) {

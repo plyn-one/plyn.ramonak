@@ -180,6 +180,24 @@ final class StatsTest extends TestCase
         $this->assertSame(['/en/lost-page'], array_column($this->op('seo.audit')['issues']['missing_addresses'], 'path'), 'a redirect made ends the issue');
     }
 
+    public function testALogWithoutHeadersStillTellsRobotsFromPeople(): void
+    {
+        $t = $this->t0;
+        $plain = fn (int $at, string $uri, string $ip, string $agent, int $status = 200) => json_encode(['level' => 'info',
+            'ts' => (new \DateTimeImmutable('@' . $at))->setTimezone(new \DateTimeZone('Europe/Warsaw'))->format('Y-m-d\TH:i:s.vO'),
+            'request' => ['client_ip' => $ip, 'proto' => 'HTTP/2.0', 'method' => 'GET', 'host' => 'example.test', 'uri' => $uri],
+            'size' => 100, 'status' => $status, 'user_agent' => $agent], JSON_UNESCAPED_SLASHES) . "\n";
+        $this->write(
+            // a person: a page and the site's styles within a minute; a search robot finding nothing
+            $plain($t, '/en', '198.51.0.0', self::CHROME),
+            $plain($t + 1, '/assets/site.css', '198.51.0.0', self::CHROME),
+            $plain($t + 5, '/en', '66.249.0.0', self::BOT),
+            $plain($t + 6, '/en/gone-page', '66.249.0.0', self::BOT, 404),
+        );
+        $this->assertSame(1, $this->k->collectStats()['visits'], 'the agent beside the request tells the robot from the person');
+        $this->assertSame(['/en/gone-page'], array_column($this->op('seo.audit')['issues']['missing_addresses'], 'path'));
+    }
+
     public function testAcquisitionKeepsOriginalSignals(): void
     {
         $referrer = 'https://www.google.com/search?q=legal+help&unknown=one%2Btwo&unknown=three';
