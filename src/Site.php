@@ -43,7 +43,7 @@ final class Site
     /** A fragment is versioned content included by templates, with no public page of its own. */
     public function isFragment(string $kind): bool
     {
-        return ($this->kind($kind)['fragment'] ?? false) === true;
+        return ($this->declaration['kinds'][$kind]['fragment'] ?? false) === true;
     }
 
     /** The language a path is in, and the path without its prefix. */
