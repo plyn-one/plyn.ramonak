@@ -19,6 +19,7 @@ final class ReleaseTest extends TestCase
     /** @var list<string> */
     private array $ran = [];
     private int $migrateCode = 0;
+    private ?string $failRefreshWord = null;
     /** @var ?\Closure(): array<string,string> what does not answer, when a test of a site's files decides it */
     private ?\Closure $siteProbe = null;
 
@@ -47,7 +48,7 @@ final class ReleaseTest extends TestCase
         file_put_contents($dir . '/rules', $rules . "\n");
     }
 
-    private function release(int $keep = 5, ?int $siteKeep = null): Release
+    private function release(int $keep = 5, ?int $siteKeep = null, array $assetRoots = []): Release
     {
         return new Release($this->base, $this->root,
             fetch: function (string $commit, string $into): void {
@@ -62,13 +63,16 @@ final class ReleaseTest extends TestCase
                 if ($args === ['migrate']) {
                     return $this->migrateCode;
                 }
+                if ($args === ['site:sync', 'demo'] && $this->failRefreshWord !== null && $this->siteWord() === $this->failRefreshWord) {
+                    return 1;
+                }
                 if ($args === ['htaccess']) {
                     copy($release . '/rules', $release . '/public/.htaccess');
                 }
                 return 0;
             },
             probe: fn (): array => $this->siteProbe !== null ? ($this->siteProbe)() : $this->broken + ($this->current() === 'aaaaaaaaaaaa' ? [] : $this->failing),
-            keep: $keep, sitesDir: $this->base . '/sites', siteKeep: $siteKeep);
+            keep: $keep, sitesDir: $this->base . '/sites', siteKeep: $siteKeep, siteAssetRoots: $assetRoots);
     }
 
     private function current(): string
@@ -216,6 +220,120 @@ final class ReleaseTest extends TestCase
         $this->assertSame('old', $this->siteWord());
         $this->assertSame([], $result['failing']);
         $this->assertStringContainsString('"result":"site_rolled_back"', (string) file_get_contents($this->base . '/var/releases.log'));
+    }
+
+    private function assetSource(string $dir, string $word, array $assets): string
+    {
+        $this->siteFiles($dir, $word);
+        mkdir($dir . '/assets');
+        foreach ($assets as $name => $bytes) {
+            file_put_contents($dir . '/assets/' . $name, $bytes);
+        }
+        return $dir;
+    }
+
+    private function adoptAssets(): Release
+    {
+        $this->siteFiles($this->base . '/sites/demo', 'old');
+        mkdir($this->root . '/assets');
+        file_put_contents($this->root . '/assets/app.js', 'old code');
+        file_put_contents($this->root . '/assets/data.js', 'unmanaged data');
+        $r = $this->release(assetRoots: ['demo' => 'assets']);
+        $r->site('demo', $this->assetSource($this->base . '/up/adopt', 'old', ['app.js' => 'old code']), 'test', true);
+        return $r;
+    }
+
+    public function testAssetAdoptionPublicationAndRollbackPreserveUnmanagedData(): void
+    {
+        $r = $this->adoptAssets();
+        $new = $this->assetSource($this->base . '/up/new', 'new', ['app.js' => 'new code', 'new.css' => 'new style']);
+        $result = $r->site('demo', $new, 'test', true);
+        $this->assertSame(['app.js', 'new.css'], $result['assets']);
+        $this->assertSame('new code', file_get_contents($this->root . '/assets/app.js'));
+        $this->assertSame('new style', file_get_contents($this->root . '/assets/new.css'));
+        $this->assertSame('unmanaged data', file_get_contents($this->root . '/assets/data.js'));
+        $this->assertTrue($r->site('demo', $new, 'test', true)['unchanged']);
+        $r->site('demo', $this->siteFiles($this->base . '/up/template', 'template only'), 'test');
+        $this->assertSame('new code', file_get_contents($this->base . '/sites/demo/assets/app.js'));
+        $r->siteRollback('demo', 'test');
+        $this->assertSame('new', $this->siteWord());
+        $this->assertSame('new code', file_get_contents($this->root . '/assets/app.js'));
+        $r->siteRollback('demo', 'test');
+        $this->assertSame('old', $this->siteWord());
+        $this->assertSame('old code', file_get_contents($this->root . '/assets/app.js'));
+        $this->assertFileDoesNotExist($this->root . '/assets/new.css');
+        $this->assertSame('unmanaged data', file_get_contents($this->root . '/assets/data.js'));
+    }
+
+    public function testFailedAssetPublicationRestoresExactPriorBytes(): void
+    {
+        $r = $this->adoptAssets();
+        $this->siteProbe = fn (): array => $this->siteWord() === 'bad' ? ['demo.example' => '500'] : [];
+        try {
+            $r->site('demo', $this->assetSource($this->base . '/up/bad', 'bad', ['app.js' => 'bad code', 'bad.css' => 'bad style']), 'test', true);
+            $this->fail('broken asset publication stayed');
+        } catch (OperationError $e) {
+            $this->assertSame('site_failing', $e->error);
+        }
+        $this->assertSame('old', $this->siteWord());
+        $this->assertSame('old code', file_get_contents($this->root . '/assets/app.js'));
+        $this->assertFileDoesNotExist($this->root . '/assets/bad.css');
+        $this->assertSame('unmanaged data', file_get_contents($this->root . '/assets/data.js'));
+    }
+
+    public function testAssetPublicationRefusesCollisionDriftAndNonCode(): void
+    {
+        $r = $this->adoptAssets();
+        foreach ([
+            ['collision', ['data.js' => 'overwrite'], 'site_assets_drift'],
+            ['noncode', ['photo.jpg' => 'photo'], 'site_assets_source'],
+        ] as [$name, $assets, $error]) {
+            try {
+                $r->site('demo', $this->assetSource($this->base . '/up/' . $name, 'bad', $assets), 'test', true);
+                $this->fail('invalid source published');
+            } catch (OperationError $e) {
+                $this->assertSame($error, $e->error);
+            }
+        }
+        file_put_contents($this->root . '/assets/app.js', 'manual drift');
+        try {
+            $r->site('demo', $this->assetSource($this->base . '/up/drift', 'bad', ['app.js' => 'new code']), 'test', true);
+            $this->fail('drift overwritten');
+        } catch (OperationError $e) {
+            $this->assertSame('site_assets_drift', $e->error);
+        }
+        $this->assertSame('old', $this->siteWord());
+        $this->assertSame('manual drift', file_get_contents($this->root . '/assets/app.js'));
+        $this->assertSame('unmanaged data', file_get_contents($this->root . '/assets/data.js'));
+    }
+
+    public function testAssetPublicationNeedsAnExplicitNonOverlappingRoot(): void
+    {
+        $this->adoptAssets();
+        $source = $this->assetSource($this->base . '/up/root', 'new', ['app.js' => 'new code']);
+        foreach ([[], ['demo' => 'assets', 'other' => 'assets/other']] as $roots) {
+            try {
+                $this->release(assetRoots: $roots)->site('demo', $source, 'test', true);
+                $this->fail('unconfigured or overlapping root accepted');
+            } catch (OperationError $e) {
+                $this->assertSame('site_assets_unconfigured', $e->error);
+            }
+        }
+        $this->assertSame('old code', file_get_contents($this->root . '/assets/app.js'));
+    }
+
+    public function testFailedSiteRefreshRollsBack(): void
+    {
+        $r = $this->adoptAssets();
+        $this->failRefreshWord = 'bad';
+        try {
+            $r->site('demo', $this->assetSource($this->base . '/up/refresh', 'bad', ['app.js' => 'bad code']), 'test', true);
+            $this->fail('failed refresh reported success');
+        } catch (OperationError $e) {
+            $this->assertSame('site_refresh', $e->error);
+        }
+        $this->assertSame('old', $this->siteWord());
+        $this->assertSame('old code', file_get_contents($this->root . '/assets/app.js'));
     }
 
     public function testRetentionPreservesActualRollbackAndIgnoresUnrecognizedFiles(): void

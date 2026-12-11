@@ -32,6 +32,7 @@ final class Release
         private int $keep = 5,
         private ?string $sitesDir = null,
         private ?int $siteKeep = null,
+        private array $siteAssetRoots = [],
     ) {}
 
     /**
@@ -42,33 +43,91 @@ final class Release
      * releases), so site:rollback returns to them.
      * @return array<string,mixed>
      */
-    public function site(string $key, string $from, string $by): array
+    public function site(string $key, string $from, string $by, bool $withAssets = false): array
     {
         $live = $this->siteDir($key);
         if (!is_file($from . '/site.json') || !is_array(json_decode((string) file_get_contents($from . '/site.json'), true))) {
-            throw new OperationError('site_files', "{$from} holds no site.json of a site", 422);
+            throw new OperationError('site_files', 'The source holds no site.json of a site', 422);
         }
-        return $this->locked($by, 'site ' . $key, function () use ($key, $from, $by, $live): array {
-            $hash = self::treeHash($from);
-            if (is_dir($live) && self::treeHash($live) === $hash) {
-                return ['site' => $key, 'files' => $hash, 'unchanged' => true];
+        if (is_link($from) || file_exists($from . '/' . self::ASSET_UNDO) || is_link($from . '/' . self::ASSET_UNDO)
+            || (!$withAssets && (file_exists($from . '/assets') || is_link($from . '/assets')))) {
+            throw new OperationError('site_assets_source', 'Use site:deploy-assets for an explicit code asset tree; reserved files are not source', 422);
+        }
+        return $this->locked($by, 'site ' . $key, function () use ($key, $from, $by, $live, $withAssets): array {
+            if (is_link($live) || ($withAssets && !is_file($live . '/site.json'))) {
+                throw new OperationError('site_assets_source', 'Asset publication requires a running site to roll back to', 409);
             }
-            $broken = ($this->probe)();
+            $plan = $withAssets ? $this->assetPlan($key, $from, $live) : null;
             $staged = dirname($live) . '/.' . $key . '.new-' . bin2hex(random_bytes(4));
-            self::copyTree($from, $staged);
-            $kept = $this->keepSite($key, $live);
-            rename($staged, $live);
-            $this->refreshSite($key);
-            $failing = array_diff_key(($this->probe)(), $broken);
-            if ($failing && $kept !== null) {
-                $this->keepSite($key, $live, '-failed');
-                rename($kept, $live);
+            $kept = null;
+            $switched = $assetsStarted = false;
+            try {
+                self::copyTree($from, $staged);
+                if (!$withAssets && is_dir($live . '/assets')) {
+                    self::copyTree($live . '/assets', $staged . '/assets');
+                }
+                $hash = self::treeHash($staged);
+                if (is_dir($live) && self::treeHash($live) === $hash && empty($plan['files'])) {
+                    return ['site' => $key, 'files' => $hash, 'unchanged' => true];
+                }
+                $broken = ($this->probe)();
+                $writes = empty($plan['files']) ? [] : $this->assetWrites($key, $plan, true, true);
+                $kept = $this->keepSite($key, $live);
+                if ($writes) {
+                    $undo = $kept . '/' . self::ASSET_UNDO;
+                    $encoded = json_encode($plan, JSON_THROW_ON_ERROR);
+                    if (file_exists($undo) || is_link($undo) || file_put_contents($undo, $encoded) !== strlen($encoded) || !chmod($undo, 0600)) {
+                        throw new OperationError('site_assets_snapshot', 'Could not retain previous code assets', 500);
+                    }
+                }
+                if (!rename($staged, $live)) {
+                    throw new OperationError('site_files', 'Could not switch site files', 500);
+                }
+                $switched = true;
+                if ($writes) {
+                    $assetsStarted = true;
+                    self::writeAssets($writes);
+                }
                 $this->refreshSite($key);
-                $this->log(['by' => $by, 'site' => $key, 'files' => $hash, 'result' => 'site_returned', 'failing' => $failing]);
-                throw new OperationError('site_failing', "The new files of {$key} did not answer on " . self::answers($failing) . ': the running ones came back', 500);
+                $failing = array_diff_key(($this->probe)(), $broken);
+                if ($failing && $kept !== null) {
+                    throw new OperationError('site_failing', "The new files of {$key} did not answer on " . self::answers($failing), 500);
+                }
+            } catch (\Throwable $e) {
+                try {
+                    if ($assetsStarted) {
+                        self::writeAssets($this->assetWrites($key, $plan, false, false));
+                    }
+                    if ($switched) {
+                        $this->keepSite($key, $live, '-failed');
+                    }
+                    if ($kept !== null) {
+                        $undo = $kept . '/' . self::ASSET_UNDO;
+                        if (is_file($undo) && !unlink($undo)) {
+                            throw new \RuntimeException('Cannot clear the consumed asset snapshot');
+                        }
+                        if (!rename($kept, $live)) {
+                            throw new \RuntimeException('Cannot restore the preceding site tree');
+                        }
+                        if ($switched) {
+                            $this->refreshSite($key);
+                        }
+                    }
+                } catch (\Throwable $rollback) {
+                    $this->log(['by' => $by, 'site' => $key, 'kept' => $kept, 'result' => 'site_rollback_failed']);
+                    throw new OperationError('site_rollback_failed', 'Site publication failed and its rollback is unconfirmed; retain snapshots and inspect state', 500);
+                }
+                if ($switched) {
+                    $this->log(['by' => $by, 'site' => $key, 'files' => $hash, 'result' => $kept === null ? 'site_failed' : 'site_returned']);
+                }
+                throw $e;
+            } finally {
+                self::removeTree($staged);
             }
-            $this->log(['by' => $by, 'site' => $key, 'files' => $hash, 'kept' => $kept, 'result' => 'site_released']);
-            return ['site' => $key, 'files' => $hash, 'kept' => $kept, 'removed' => $this->pruneSite($key)];
+            $this->log(['by' => $by, 'site' => $key, 'files' => $hash, 'kept' => $kept, 'result' => 'site_released',
+                'assets' => array_keys($plan['files'] ?? [])]);
+            return ['site' => $key, 'files' => $hash, 'kept' => $kept, 'removed' => $this->pruneSite($key),
+                'assets' => array_keys($plan['files'] ?? [])];
         });
     }
 
@@ -77,18 +136,204 @@ final class Release
     {
         $live = $this->siteDir($key);
         return $this->locked($by, 'site rollback ' . $key, function () use ($key, $by, $live): array {
-            $kept = $this->siteSnapshots($key, true);
-            if ($kept === []) {
+            $snapshots = $this->siteSnapshots($key, true);
+            if ($snapshots === []) {
                 throw new OperationError('site_no_previous', "There are no earlier files of {$key} to go back to", 409);
             }
-            $to = $kept[0];
-            $this->keepSite($key, $live, '-rolled-back');
-            rename($to, $live);
-            $this->refreshSite($key);
-            $failing = ($this->probe)();
+            $to = $snapshots[0];
+            $undo = $to . '/' . self::ASSET_UNDO;
+            $plan = null;
+            $writes = [];
+            if (file_exists($undo) || is_link($undo)) {
+                if (is_link($undo) || !is_file($undo)) {
+                    throw new OperationError('site_assets_snapshot', 'Invalid asset snapshot', 409);
+                }
+                $plan = json_decode((string) file_get_contents($undo), true, 512, JSON_THROW_ON_ERROR);
+                $writes = $this->assetWrites($key, $plan, false, true);
+            }
+            $broken = ($this->probe)();
+            $kept = $this->keepSite($key, $live, '-rolled-back');
+            $switched = $assetsStarted = false;
+            try {
+                if (!rename($to, $live)) {
+                    throw new OperationError('site_files', 'Could not switch to the previous site tree', 500);
+                }
+                $switched = true;
+                if ($writes) {
+                    $assetsStarted = true;
+                    self::writeAssets($writes);
+                }
+                $this->refreshSite($key);
+                $failing = array_diff_key(($this->probe)(), $broken);
+                if ($failing) {
+                    throw new OperationError('site_failing', 'The previous site files no longer answer on ' . self::answers($failing), 500);
+                }
+                if ($plan !== null && !unlink($live . '/' . self::ASSET_UNDO)) {
+                    throw new OperationError('site_assets_snapshot', 'Could not clear the consumed asset snapshot', 500);
+                }
+            } catch (\Throwable $e) {
+                try {
+                    if ($assetsStarted) {
+                        self::writeAssets($this->assetWrites($key, $plan, true, false));
+                    }
+                    if ($switched && !rename($live, $to)) {
+                        throw new \RuntimeException('Cannot return the snapshot');
+                    }
+                    if ($kept !== null && !rename($kept, $live)) {
+                        throw new \RuntimeException('Cannot restore the running site');
+                    }
+                    if ($switched && $kept !== null) {
+                        $this->refreshSite($key);
+                    }
+                } catch (\Throwable $rollback) {
+                    $this->log(['by' => $by, 'site' => $key, 'kept' => $kept, 'result' => 'site_rollback_failed']);
+                    throw new OperationError('site_rollback_failed', 'Site rollback is unconfirmed; retain snapshots and inspect state', 500);
+                }
+                throw $e;
+            }
             $this->log(['by' => $by, 'site' => $key, 'to' => basename($to), 'result' => 'site_rolled_back', 'failing' => $failing]);
             return ['site' => $key, 'to' => basename($to), 'failing' => $failing];
         });
+    }
+
+    private const ASSET_UNDO = '.ramonak-assets-undo.json';
+
+    private function assetRoot(string $key): string
+    {
+        $relative = $this->siteAssetRoots[$key] ?? null;
+        if (!is_string($relative) || !preg_match('~^assets(?:/[A-Za-z0-9][A-Za-z0-9_-]*)*$~D', $relative)) {
+            throw new OperationError('site_assets_unconfigured', 'No valid public code asset root configured for this site', 409);
+        }
+        foreach ($this->siteAssetRoots as $other => $path) {
+            if ($other !== $key && is_string($path) && ($path === $relative || str_starts_with($path, $relative . '/') || str_starts_with($relative, $path . '/'))) {
+                throw new OperationError('site_assets_unconfigured', 'Code asset roots must not overlap between sites', 409);
+            }
+        }
+        $root = realpath($this->documentRoot);
+        if ($root === false) {
+            throw new OperationError('site_assets_unconfigured', 'The document root is absent', 409);
+        }
+        foreach (explode('/', $relative) as $part) {
+            $root .= '/' . $part;
+            if (is_link($root) || !is_dir($root)) {
+                throw new OperationError('site_assets_unconfigured', 'The configured asset directory must exist and not contain symbolic links', 409);
+            }
+        }
+        return $root;
+    }
+
+    private static function assetName(string $name): void
+    {
+        if (strlen($name) > 160 || !preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:css|js)$/D', $name)) {
+            throw new OperationError('site_assets_source', 'Only named CSS and JS source files are managed; no subdirectories or other file types', 422);
+        }
+    }
+
+    private static function assetBytes(string $path): ?string
+    {
+        clearstatcache(true, $path);
+        if (is_link($path) || (file_exists($path) && !is_file($path))) {
+            throw new OperationError('site_assets_path', 'A code asset must be a regular file, not a symbolic link', 409);
+        }
+        if (!file_exists($path)) {
+            return null;
+        }
+        if (filesize($path) > 10 * 1024 * 1024 || ($bytes = file_get_contents($path)) === false) {
+            throw new OperationError('site_assets_source', 'Code asset is unreadable or larger than 10 MiB', 422);
+        }
+        return $bytes;
+    }
+
+    /** Capture only changed code files, not unrelated data or media. Existing unowned files can only be adopted byte-for-byte. */
+    private function assetPlan(string $key, string $from, string $live): array
+    {
+        $root = $this->assetRoot($key);
+        $source = $from . '/assets';
+        $previous = $live . '/assets';
+        if (!is_dir($source) || is_link($source) || is_link($previous)) {
+            throw new OperationError('site_assets_source', 'An explicit regular assets directory is required', 422);
+        }
+        $names = array_values(array_diff(scandir($source) ?: [], ['.', '..']));
+        if (!$names || count($names) > 200) {
+            throw new OperationError('site_assets_source', 'Expected 1 to 200 code asset files', 422);
+        }
+        $plan = ['root' => $this->siteAssetRoots[$key], 'files' => []];
+        $total = 0;
+        foreach ($names as $name) {
+            self::assetName($name);
+            $next = self::assetBytes($source . '/' . $name);
+            if ($next === null) {
+                throw new OperationError('site_assets_source', 'Code asset disappeared from the source', 409);
+            }
+            $old = self::assetBytes($root . '/' . $name);
+            $managed = self::assetBytes($previous . '/' . $name);
+            if (($managed !== null && $old !== $managed) || ($managed === null && $old !== null && $old !== $next)) {
+                throw new OperationError('site_assets_drift', 'The public asset differs from the managed source; adopt existing files exactly before changing them', 409);
+            }
+            $total += strlen($next) + strlen($old ?? '');
+            if ($total > 20 * 1024 * 1024) {
+                throw new OperationError('site_assets_source', 'Code asset publication exceeds 20 MiB', 422);
+            }
+            if ($old !== $next) {
+                $plan['files'][$name] = ['before' => $old === null ? null : base64_encode($old), 'after' => base64_encode($next)];
+            }
+        }
+        return $plan;
+    }
+
+    /** Validate every path, recorded value and expected byte sequence before changing any public asset. */
+    private function assetWrites(string $key, array $plan, bool $forward, bool $verify): array
+    {
+        $root = $this->assetRoot($key);
+        if (($plan['root'] ?? null) !== $this->siteAssetRoots[$key] || !is_array($plan['files'] ?? null)) {
+            throw new OperationError('site_assets_snapshot', 'Asset snapshot destination does not match the installation', 409);
+        }
+        $writes = [];
+        foreach ($plan['files'] as $name => $pair) {
+            self::assetName((string) $name);
+            if (!is_array($pair) || !array_key_exists('before', $pair) || !is_string($pair['after'] ?? null)
+                || ($pair['before'] !== null && !is_string($pair['before']))) {
+                throw new OperationError('site_assets_snapshot', 'Invalid code asset snapshot', 409);
+            }
+            $before = $pair['before'] === null ? null : base64_decode($pair['before'], true);
+            $after = base64_decode($pair['after'], true);
+            if ($before === false || $after === false) {
+                throw new OperationError('site_assets_snapshot', 'Invalid code asset bytes in snapshot', 409);
+            }
+            $path = $root . '/' . $name;
+            $actual = self::assetBytes($path);
+            if ($verify && $actual !== ($forward ? $before : $after)) {
+                throw new OperationError('site_assets_drift', 'Public asset changed since the publication snapshot; refuse to overwrite it', 409);
+            }
+            $writes[$path] = $forward ? $after : $before;
+        }
+        return $writes;
+    }
+
+    private static function writeAssets(array $writes): void
+    {
+        foreach ($writes as $path => $bytes) {
+            self::assetBytes($path);
+            if ($bytes === null) {
+                if (file_exists($path) && !unlink($path)) {
+                    throw new OperationError('site_assets_write', 'Could not remove a code asset created by the publication', 500);
+                }
+                continue;
+            }
+            $tmp = tempnam(dirname($path), '.ramonak-asset-');
+            if ($tmp === false) {
+                throw new OperationError('site_assets_write', 'Could not stage a code asset', 500);
+            }
+            try {
+                if (file_put_contents($tmp, $bytes) !== strlen($bytes) || !chmod($tmp, 0644) || !rename($tmp, $path)) {
+                    throw new OperationError('site_assets_write', 'Could not publish a code asset', 500);
+                }
+            } finally {
+                if (is_file($tmp)) {
+                    @unlink($tmp);
+                }
+            }
+        }
     }
 
     private function siteDir(string $key): string
@@ -106,12 +351,17 @@ final class Release
             return null;
         }
         $dir = $this->base . '/var/sites/' . $key;
+        if (is_link($this->base . '/var/sites') || is_link($dir) || is_link($live)) {
+            throw new OperationError('release_storage', 'Snapshot or live directories must not be symbolic links', 409);
+        }
         @mkdir($dir, 0755, true);
         $to = $dir . '/' . gmdate('Ymd\THis\Z') . $suffix;
         for ($n = 2; file_exists($to); $n++) {
             $to = $dir . '/' . gmdate('Ymd\THis\Z') . '-' . $n . $suffix;
         }
-        rename($live, $to);
+        if (!rename($live, $to)) {
+            throw new OperationError('site_files', 'Could not keep the running site files', 500);
+        }
         return $to;
     }
 
@@ -119,8 +369,9 @@ final class Release
     private function refreshSite(string $key): void
     {
         $current = $this->base . '/releases/' . $this->current();
-        ($this->run)($current, ['site:sync', $key]);
-        ($this->run)($current, ['cache:purge', $key]);
+        if (($this->run)($current, ['site:sync', $key]) !== 0 || ($this->run)($current, ['cache:purge', $key]) !== 0) {
+            throw new OperationError('site_refresh', 'Site synchronization or cache invalidation failed', 500);
+        }
     }
 
     /** Recognized snapshots only, newest first. Failed and rolled-back files are not rollback targets. */
@@ -219,11 +470,18 @@ final class Release
 
     private static function copyTree(string $from, string $to): void
     {
-        mkdir($to, 0755, true);
+        if (is_link($from) || !mkdir($to, 0755, true)) {
+            throw new OperationError('site_files', 'Cannot stage the source tree', 422);
+        }
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($from, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::SELF_FIRST) as $f) {
             $target = $to . '/' . substr($f->getPathname(), strlen($from) + 1);
+            if ($f->isLink()) {
+                throw new OperationError('site_files', 'Symbolic links are not site source', 422);
+            }
             if ($f->isDir()) {
-                @mkdir($target, 0755, true);
+                if (!mkdir($target, 0755, true)) {
+                    throw new OperationError('site_files', 'Could not stage the site directory', 500);
+                }
             } elseif (!copy($f->getPathname(), $target)) {
                 self::removeTree($to);
                 throw new OperationError('site_files', 'Could not copy ' . $f->getPathname(), 500);

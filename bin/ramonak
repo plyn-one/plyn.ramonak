@@ -187,6 +187,7 @@ try {
         case 'release:status':
         case 'release:prune':
         case 'site:deploy':
+        case 'site:deploy-assets':
         case 'site:rollback':
             // an installation keeps its releases in releases/<commit> beside current, shared/ and var/
             if (basename(dirname(__DIR__, 2)) !== 'releases') {
@@ -236,7 +237,8 @@ try {
                 },
                 keep: (int) $config->get('releases_keep', 5),
                 sitesDir: (string) $config->require('sites_dir'),
-                siteKeep: (int) $config->get('site_snapshots_keep', (int) $config->get('releases_keep', 5)));
+                siteKeep: (int) $config->get('site_snapshots_keep', (int) $config->get('releases_keep', 5)),
+                siteAssetRoots: (array) $config->get('site_asset_roots', []));
             $out(match ($args[0]) {
                 'release' => $release->release($args[1] ?? throw new InvalidArgumentException('release <commit> [--by=name]'), $by),
                 'release:rollback' => $release->rollback($by),
@@ -245,8 +247,8 @@ try {
                     '--apply' => false,
                     default => throw new Ramonak\OperationError('release_storage', 'Use --dry-run or --apply', 422),
                 }, $by, $kernel->sites->keys()),
-                'site:deploy' => $release->site($args[1] ?? throw new InvalidArgumentException('site:deploy <site> <dir> [--by=name]'),
-                    realpath($args[2] ?? '') ?: throw new InvalidArgumentException('site:deploy <site> <dir>: no such folder'), $by),
+                'site:deploy', 'site:deploy-assets' => $release->site($args[1] ?? throw new InvalidArgumentException('site:deploy <site> <dir> [--by=name]'),
+                    realpath($args[2] ?? '') ?: throw new InvalidArgumentException('site:deploy <site> <dir>: no such folder'), $by, $args[0] === 'site:deploy-assets'),
                 'site:rollback' => $release->siteRollback($args[1] ?? throw new InvalidArgumentException('site:rollback <site> [--by=name]'), $by),
                 default => $release->status(),
             });
@@ -258,7 +260,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:rollback <site>\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site>\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {
