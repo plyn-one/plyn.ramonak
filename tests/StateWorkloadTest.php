@@ -97,7 +97,7 @@ final class StateWorkloadTest extends TestCase
     {
         $root = sys_get_temp_dir().'/state-workload-'.bin2hex(random_bytes(8));
         mkdir($root,0700);
-        mkdir($root.'/objects',0700);
+        foreach (['objects','stream-objects','prepared','recovered'] as $d) mkdir($root.'/'.$d,0700);
         $db = new \SQLite3($root.'/live.sqlite');
         $key = random_bytes(32);
         $media = [];
@@ -111,6 +111,10 @@ final class StateWorkloadTest extends TestCase
             $estimates[$name]=['new_raw'=>0,'compressed'=>0,'packs'=>0,'max_refs'=>0];
         }
         $parent=null;
+        $streamParent=null;
+        $streamTotals=['new_raw'=>0,'read_bytes'=>0,'written_bytes'=>0,'save_get'=>0,'save_put'=>0,
+            'restore_get'=>0,'restore_read_bytes'=>0,'unchanged'=>0,'max_restore_get'=>0];
+        $streamSaveMs=$streamRestoreMs=[];
         $totals=['logical_bytes'=>0,'new_raw'=>0,'read_bytes'=>0,'written_bytes'=>0,'save_get'=>0,'save_put'=>0,
             'restore_get'=>0,'restore_read_bytes'=>0,'unchanged'=>0,'max_restore_get'=>0];
         $saveMs=$restoreMs=[];
@@ -175,6 +179,40 @@ final class StateWorkloadTest extends TestCase
                 $totals['restore_read_bytes']+=$c['read_bytes'];
                 $totals['max_restore_get']=max($totals['max_restore_get'],$c['gets']);
                 unset($restored);
+                $files=[];
+                foreach($entries as $name=>$bytes) {
+                    $path=$root.'/prepared/'.hash('sha256',$name);
+                    self::assertSame(strlen($bytes),file_put_contents($path,$bytes));
+                    $files[$name]=['path'=>$path,'block_size'=>str_starts_with($name,'db/')?16384:Repository::BLOCK];
+                }
+                $store=new DirectoryStore($root.'/stream-objects');
+                $before=hrtime(true);
+                $result=(new Repository($store,$key))->saveFiles($files,$streamParent);
+                $streamSaveMs[]=(hrtime(true)-$before)/1e6;
+                $c=$store->counters();
+                self::assertSame($streamParent===null?0:1,$c['gets']);
+                self::assertSame($result['unchanged']?0:$result['new_packs']+1,$c['puts']);
+                $streamTotals['new_raw']+=$result['new_block_bytes'];
+                $streamTotals['read_bytes']+=$c['read_bytes'];
+                $streamTotals['written_bytes']+=$c['written_bytes'];
+                $streamTotals['save_get']+=$c['gets'];
+                $streamTotals['save_put']+=$c['puts'];
+                $streamTotals['unchanged']+=(int)$result['unchanged'];
+                $streamParent=$result['state'];
+                $store=new DirectoryStore($root.'/stream-objects');
+                $before=hrtime(true);
+                $recovered=(new Repository($store,$key))->restoreFiles($streamParent,$root.'/recovered');
+                $streamRestoreMs[]=(hrtime(true)-$before)/1e6;
+                foreach($entries as $name=>$bytes) self::assertSame(hash('sha256',$bytes),hash_file('sha256',$recovered['path'].'/'.$name));
+                $check=new \SQLite3($recovered['path'].'/db/main.sqlite',SQLITE3_OPEN_READONLY);
+                self::assertSame('ok',$check->querySingle('PRAGMA integrity_check'));
+                self::assertSame($db->querySingle('SELECT count(*) FROM article'),$check->querySingle('SELECT count(*) FROM article'));
+                $check->close();
+                $c=$store->counters();
+                $streamTotals['restore_get']+=$c['gets'];
+                $streamTotals['restore_read_bytes']+=$c['read_bytes'];
+                $streamTotals['max_restore_get']=max($streamTotals['max_restore_get'],$c['gets']);
+                self::removeTree($recovered['path']);
                 foreach($variants as $name=>[$size,$pack,$cdc]) {
                     $e=self::layout($entries,$previous[$name],$size,$pack,$cdc);
                     foreach(['new_raw','compressed','packs'] as $k) $estimates[$name][$k]+=$e[$k];
@@ -184,18 +222,31 @@ final class StateWorkloadTest extends TestCase
             self::assertSame($totals['new_raw'],$estimates['fixed256k-4m']['new_raw']);
             self::assertSame(29,$totals['save_get']);
             self::assertLessThan($totals['logical_bytes'],$totals['new_raw']);
-            sort($saveMs);sort($restoreMs);
+            self::assertSame(29,$streamTotals['save_get']);
+            self::assertSame($totals['unchanged'],$streamTotals['unchanged']);
+            self::assertLessThan($totals['written_bytes'],$streamTotals['written_bytes']);
+            sort($saveMs);sort($restoreMs);sort($streamSaveMs);sort($streamRestoreMs);
             fwrite(STDERR,"\nSTATE_WORKLOAD ".json_encode(['states'=>30,'first_bytes'=>$firstSize,
                 'actual'=>$totals,'median_save_ms'=>round(($saveMs[14]+$saveMs[15])/2,1),
                 'median_restore_ms'=>round(($restoreMs[14]+$restoreMs[15])/2,1),
-                'process_peak_bytes'=>memory_get_peak_usage(true),'layouts'=>$estimates],JSON_THROW_ON_ERROR)."\n");
+                'process_peak_bytes'=>memory_get_peak_usage(true),'layouts'=>$estimates,'stream'=>$streamTotals,
+                'stream_median_save_ms'=>round(($streamSaveMs[14]+$streamSaveMs[15])/2,1),
+                'stream_median_restore_ms'=>round(($streamRestoreMs[14]+$streamRestoreMs[15])/2,1)],JSON_THROW_ON_ERROR)."\n");
         } finally {
             $db->close();
-            foreach(glob($root.'/objects/*') as $f) unlink($f);
-            foreach(glob($root.'/objects/.pending-*') as $f) unlink($f);
-            rmdir($root.'/objects');
-            foreach(glob($root.'/*') as $f) unlink($f);
-            rmdir($root);
+            self::removeTree($root);
         }
     }
+
+    private static function removeTree(string $root): void
+    {
+        $it=new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root,\FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST);
+        foreach($it as $f) {
+            if($f->isDir()&&!$f->isLink()) rmdir($f->getPathname());
+            else unlink($f->getPathname());
+        }
+        rmdir($root);
+    }
+
 }

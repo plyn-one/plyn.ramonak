@@ -95,3 +95,5 @@ This does not prove directory-entry crash durability; it is not live activation 
 permission/ownership/symlink restoration. Trust the staging root's exclusive control.
 Metadata memory grows with reference count; no claim of constant total memory.
 No production change or cloud adapter.
+
+The 30-state workload now runs both formats against the same bytes and prints actual v2 counters and timings (16 KiB database blocks, 256 KiB for other entries). StateStreamingTest also writes 80 MiB of synthetic high-entropy files incrementally, modifies one 16 KiB block and restores the complete state, reporting logical object calls and incremental PHP memory peaks. The larger byte fixture is not a live database. These are local tests, not cloud billing or production recovery evidence.
