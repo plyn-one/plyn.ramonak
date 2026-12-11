@@ -29,6 +29,7 @@ final class ReleaseTest extends TestCase
         mkdir($this->root, 0777, true);
         file_put_contents($this->root . '/.htaccess', "old rules\n");
         $this->tree($this->base . '/releases/aaaaaaaaaaaa', 'aaaa');
+        file_put_contents($this->base . '/releases/aaaaaaaaaaaa/RELEASE', str_repeat('a', 40) . "\n");
         symlink('releases/aaaaaaaaaaaa', $this->base . '/current');
     }
 
@@ -46,7 +47,7 @@ final class ReleaseTest extends TestCase
         file_put_contents($dir . '/rules', $rules . "\n");
     }
 
-    private function release(int $keep = 5): Release
+    private function release(int $keep = 5, ?int $siteKeep = null): Release
     {
         return new Release($this->base, $this->root,
             fetch: function (string $commit, string $into): void {
@@ -67,7 +68,7 @@ final class ReleaseTest extends TestCase
                 return 0;
             },
             probe: fn (): array => $this->siteProbe !== null ? ($this->siteProbe)() : $this->broken + ($this->current() === 'aaaaaaaaaaaa' ? [] : $this->failing),
-            keep: $keep, sitesDir: $this->base . '/sites');
+            keep: $keep, sitesDir: $this->base . '/sites', siteKeep: $siteKeep);
     }
 
     private function current(): string
@@ -215,6 +216,47 @@ final class ReleaseTest extends TestCase
         $this->assertSame('old', $this->siteWord());
         $this->assertSame([], $result['failing']);
         $this->assertStringContainsString('"result":"site_rolled_back"', (string) file_get_contents($this->base . '/var/releases.log'));
+    }
+
+    public function testRetentionPreservesActualRollbackAndIgnoresUnrecognizedFiles(): void
+    {
+        $r = $this->release(keep: 5);
+        $r->release(str_repeat('b', 40), 'test');
+        $r->release(str_repeat('c', 40), 'test');
+        $r->release(str_repeat('d', 40), 'test');
+        // mtime alone must not select the previous running release.
+        touch($this->base . '/releases/aaaaaaaaaaaa', time() + 100);
+        $this->tree($this->base . '/releases/eeeeeeeeeeee', 'unknown');
+        $this->siteFiles($this->base . '/sites/demo', 'live');
+        $old = $this->siteFiles($this->base . '/var/sites/demo/20261201T000000Z', 'old');
+        $previous = $this->siteFiles($this->base . '/var/sites/demo/20261202T000000Z', 'previous');
+        $failed = $this->siteFiles($this->base . '/var/sites/demo/20261203T000000Z-failed', 'failed');
+        $unknown = $this->siteFiles($this->base . '/var/sites/demo/manual', 'unknown');
+        $r = $this->release(keep: 2, siteKeep: 1);
+        $preview = $r->retention(true, 'test', ['demo']);
+        $this->assertEqualsCanonicalizing(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'], $preview['eligible']['releases']);
+        $this->assertEqualsCanonicalizing([basename($old), basename($failed)], $preview['eligible']['sites']['demo']);
+        $this->assertDirectoryExists($old);
+        $this->assertSame($preview['eligible'], $r->retention(false, 'test', ['demo'])['removed']);
+        $this->assertDirectoryDoesNotExist($old);
+        $this->assertDirectoryDoesNotExist($failed);
+        $this->assertDirectoryExists($previous);
+        $this->assertDirectoryExists($unknown);
+        $this->assertDirectoryExists($this->base . '/releases/eeeeeeeeeeee');
+        $this->assertSame('dddddddddddd', $this->current());
+        $this->assertSame('cccccccccccc', $r->rollback('test')['release']);
+        $r->siteRollback('demo', 'test');
+        $this->assertSame('previous', $this->siteWord());
+    }
+
+    public function testRetentionDoesNotRemoveFilesWhenSitesFail(): void
+    {
+        $r = $this->release();
+        $r->release(str_repeat('b', 40), 'test');
+        $r->release(str_repeat('c', 40), 'test');
+        $this->broken = ['demo.example' => '500'];
+        $this->expectException(OperationError::class);
+        $this->release(keep: 2)->retention(false, 'test', []);
     }
 
     public function testOnlyTheFilesOfASiteAndOnlyBySiteKey(): void

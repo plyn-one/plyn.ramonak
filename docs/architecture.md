@@ -284,6 +284,13 @@ release stays for rollback. Secrets and the database settings live in `shared/`,
 document root. Upload and switch go through the hosting connection of the frame's Klučnik; the first installation is the
 same steps done once by an administrator's agent.
 
+Release retention can be inspected with `release:prune --dry-run` and applied with
+`release:prune --apply`, under the release lock and after a health probe. Set `releases_keep` to 2 for
+the running engine and its actual previous release only; `site_snapshots_keep` to 1 for one previous
+set of site files (the live set is separate). Existing defaults stay 5, with site snapshots following
+releases_keep unless overridden. The newest usable site rollback snapshot is protected even when a failed
+deployment is newer. Unrecognized directories are not deleted.
+
 ### Storage of temporary work
 
 Agents creating temporary files use `bin/ramonak storage:create <kind> <task> <purpose>` and write only to

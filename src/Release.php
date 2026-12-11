@@ -31,6 +31,7 @@ final class Release
         private \Closure $probe,
         private int $keep = 5,
         private ?string $sitesDir = null,
+        private ?int $siteKeep = null,
     ) {}
 
     /**
@@ -76,12 +77,11 @@ final class Release
     {
         $live = $this->siteDir($key);
         return $this->locked($by, 'site rollback ' . $key, function () use ($key, $by, $live): array {
-            $kept = array_values(array_filter(glob($this->base . '/var/sites/' . $key . '/*', GLOB_ONLYDIR) ?: [], fn ($d) => !str_ends_with($d, '-failed') && !str_ends_with($d, '-rolled-back')));
+            $kept = $this->siteSnapshots($key, true);
             if ($kept === []) {
                 throw new OperationError('site_no_previous', "There are no earlier files of {$key} to go back to", 409);
             }
-            sort($kept);
-            $to = end($kept);
+            $to = $kept[0];
             $this->keepSite($key, $live, '-rolled-back');
             rename($to, $live);
             $this->refreshSite($key);
@@ -123,17 +123,85 @@ final class Release
         ($this->run)($current, ['cache:purge', $key]);
     }
 
-    /** @return list<string> the kept files removed, the last ones staying */
+    /** Recognized snapshots only, newest first. Failed and rolled-back files are not rollback targets. */
+    private function siteSnapshots(string $key, bool $rollbackable = false): array
+    {
+        $this->siteDir($key);
+        $root = $this->base . '/var/sites';
+        $dir = $root . '/' . $key;
+        if (is_link($root) || is_link($dir)) {
+            throw new OperationError('release_storage', 'Snapshot directories must not be symbolic links', 409);
+        }
+        $kept = array_values(array_filter(glob($dir . '/*', GLOB_ONLYDIR) ?: [], static function (string $d) use ($rollbackable): bool {
+            return !is_link($d) && is_file($d . '/site.json') && !is_link($d . '/site.json')
+                && preg_match('/^[0-9]{8}T[0-9]{6}Z(?:-[0-9]+)?(?:-failed|-rolled-back)?$/D', basename($d))
+                && (!$rollbackable || (!str_ends_with($d, '-failed') && !str_ends_with($d, '-rolled-back')));
+        }));
+        usort($kept, static fn ($a, $b) => strnatcmp(basename($b), basename($a)));
+        return $kept;
+    }
+
+    private function sitePrunePlan(string $key): array
+    {
+        $all = $this->siteSnapshots($key);
+        $rollbackable = $this->siteSnapshots($key, true);
+        $protected = array_slice($rollbackable, 0, 1);
+        $limit = max(1, $this->siteKeep ?? $this->keep);
+        $keep = array_merge($protected, array_slice(array_values(array_diff($all, $protected)), 0, $limit - count($protected)));
+        return array_values(array_diff($all, $keep));
+    }
+
+    /** @return list<string> the removed snapshot names */
     private function pruneSite(string $key): array
     {
-        $kept = glob($this->base . '/var/sites/' . $key . '/*', GLOB_ONLYDIR) ?: [];
-        sort($kept);
         $removed = [];
-        foreach (array_slice($kept, 0, max(0, count($kept) - $this->keep)) as $dir) {
-            self::removeTree($dir);
+        foreach ($this->sitePrunePlan($key) as $dir) {
+            self::removeChecked($dir);
             $removed[] = basename($dir);
         }
         return $removed;
+    }
+
+    /**
+     * Preview or apply retention without a new deployment, under the same release lock. Only configured,
+     * live sites are considered. Current and actual previous engine releases always stay.
+     */
+    public function retention(bool $dryRun, string $by, array $siteKeys): array
+    {
+        return $this->locked($by, 'release retention', function () use ($dryRun, $by, $siteKeys): array {
+            $current = $this->current();
+            if ($current === null) {
+                throw new OperationError('release_storage', 'Cannot identify current release', 409);
+            }
+            $previous = $this->previous();
+            $engine = $this->enginePrunePlan($current, $previous);
+            $sites = [];
+            foreach ($siteKeys as $key) {
+                $live = $this->siteDir($key);
+                if (is_link($live) || !is_file($live . '/site.json')) {
+                    throw new OperationError('release_storage', "Cannot identify live files of {$key}", 409);
+                }
+                $sites[$key] = $this->sitePrunePlan($key);
+            }
+            $plan = ['releases' => $engine, 'sites' => array_map(static fn ($dirs) => array_map('basename', $dirs), $sites)];
+            if (!$dryRun) {
+                if (($this->probe)() !== []) {
+                    throw new OperationError('release_storage', 'Some sites do not answer; retain rollback files', 409);
+                }
+                foreach ($engine as $name) {
+                    self::removeChecked($this->base . '/releases/' . $name);
+                }
+                foreach ($sites as $dirs) {
+                    foreach ($dirs as $dir) {
+                        self::removeChecked($dir);
+                    }
+                }
+                $this->log(['by' => $by, 'result' => 'retention_pruned', 'removed' => $plan]);
+            }
+            return ['dry_run' => $dryRun, 'current' => $current, 'previous' => $previous,
+                'releases_keep' => max(2, $this->keep), 'site_snapshots_keep' => max(1, $this->siteKeep ?? $this->keep),
+                'eligible' => $plan, 'removed' => $dryRun ? [] : $plan];
+        });
     }
 
     /** What a tree of files holds, as one hash: each file's path and contents. */
@@ -338,30 +406,64 @@ final class Release
         return null;
     }
 
-    /** The releases of the installation, the newest first. @return list<string> */
+    /** The recognized releases of the installation, newest first. @return list<string> */
     private function releases(): array
     {
-        $dirs = array_filter(glob($this->base . '/releases/*', GLOB_ONLYDIR) ?: [], fn ($d) => preg_match('~/[0-9a-f]{12}$~', $d));
-        usort($dirs, fn ($a, $b) => filemtime($b) <=> filemtime($a));
+        $root = $this->base . '/releases';
+        if (is_link($root)) {
+            throw new OperationError('release_storage', 'Release directory must not be a symbolic link', 409);
+        }
+        $dirs = array_filter(glob($root . '/*', GLOB_ONLYDIR) ?: [], static function ($d): bool {
+            if (is_link($d) || !preg_match('/^[0-9a-f]{12}$/D', basename($d))
+                || !is_file($d . '/bin/ramonak') || !is_file($d . '/RELEASE') || is_link($d . '/RELEASE')) {
+                return false;
+            }
+            $commit = trim((string) file_get_contents($d . '/RELEASE'));
+            return preg_match('/^[0-9a-f]{40}$/D', $commit) && substr($commit, 0, 12) === basename($d);
+        });
+        usort($dirs, static fn ($a, $b) => (filemtime($b) <=> filemtime($a)) ?: strcmp($b, $a));
         return array_map('basename', $dirs);
+    }
+
+    private function enginePrunePlan(string $current, ?string $previous): array
+    {
+        $all = $this->releases();
+        $protected = array_values(array_unique(array_filter([$current, $previous], static fn ($x) => $x !== null)));
+        if (array_diff($protected, $all)) {
+            throw new OperationError('release_storage', 'Current or previous release is not recognized; retain all files', 409);
+        }
+        $others = array_values(array_diff($all, $protected));
+        return array_slice($others, max(0, max(2, $this->keep) - count($protected)));
     }
 
     /** @return list<string> the releases removed */
     private function prune(string $current, ?string $previous): array
     {
-        $removed = [];
-        foreach (array_slice($this->releases(), $this->keep) as $name) {
-            if ($name !== $current && $name !== $previous) {
-                self::removeTree($this->base . '/releases/' . $name);
-                $removed[] = $name;
-            }
+        try {
+            $removed = $this->enginePrunePlan($current, $previous);
+        } catch (OperationError $e) {
+            $this->log(['result' => 'retention_deferred', 'reason' => $e->error]);
+            return [];
+        }
+        foreach ($removed as $name) {
+            self::removeChecked($this->base . '/releases/' . $name);
         }
         foreach (glob($this->base . '/releases/*.tmp-*', GLOB_ONLYDIR) ?: [] as $stale) {
-            if (filemtime($stale) < time() - 3600) {
-                self::removeTree($stale);
+            if (!is_link($stale) && preg_match('/^[0-9a-f]{12}\.tmp-[0-9a-f]{8}$/D', basename($stale))
+                && filemtime($stale) < time() - 3600) {
+                self::removeChecked($stale);
             }
         }
         return $removed;
+    }
+
+    private static function removeChecked(string $path): void
+    {
+        self::removeTree($path);
+        clearstatcache(true, $path);
+        if (file_exists($path) || is_link($path)) {
+            throw new OperationError('release_storage', 'Could not remove retained release files', 500);
+        }
     }
 
     /** @param array<string,string> $failing */
