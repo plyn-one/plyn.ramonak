@@ -3,7 +3,7 @@
 Ramonak is a web engine for sites that agents build and keep. A one-page site takes only the kernel and the modules it needs;
 a large application adds modules without rewriting the kernel. This document fixes the decisions of the first slice, which
 serves the new michalevic.org, and the seams that let the engine grow past it. What changes here is decided in the journal
-(`śled.toml`) first.
+of this place (kept in Klučnik) first.
 
 ## 1. What is inside and what is not
 

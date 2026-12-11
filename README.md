@@ -9,5 +9,5 @@ Status: being designed; the first site it will serve is michalevic.org. The desi
 
 The engine is under the MIT License ([LICENSE](LICENSE)).
 
-`AGENTS.md`, `miesca.toml`, `śled.toml` and `pračytańnie/` belong to Plyń, the system this repository is a place of; they
+`AGENTS.md`, `miesca.toml` and `pračytańnie/` belong to Plyń, the system this repository is a place of; they
 are not needed to use the engine.
