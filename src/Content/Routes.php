@@ -72,6 +72,9 @@ final class Routes
     /** @return array{path:string, moved_from:?string} */
     public function set(Site $site, int $itemId, string $lang, string $path): array
     {
+        $kind = $this->db->value('SELECT kind FROM item WHERE id = ? AND site_id = ?', [$itemId, $site->id]);
+        if ($kind === null) throw new OperationError('item_unknown', 'No such item in this site', 404);
+        if ($site->isFragment((string) $kind)) throw new OperationError('fragment_route', 'Shared fragments have no page address', 409);
         $path = self::normalize($path);
         $prefix = $site->languages[$lang]['prefix'] ?? throw new OperationError('language_unknown', "The site has no language {$lang}");
         if ($prefix !== '' && $path !== '/' . $prefix && !str_starts_with($path, '/' . $prefix . '/')) {

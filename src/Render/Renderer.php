@@ -523,6 +523,19 @@ final class Renderer
         $twig->addFunction(new TwigFunction('items', function (array $context, string $kind, array $options = []) use ($site): array {
             return $this->items($site, (string) ($context['site']['lang'] ?? $site->defaultLanguage), $kind, $options);
         }, ['needs_context' => true]));
+        // A shared block is ordinary versioned content, with no separate page to carry a noindex.
+        // Unreviewed machine translations are therefore not included in indexable page content.
+        $twig->addFunction(new TwigFunction('fragment', function (array $context, string $kind, string $key) use ($site): ?array {
+            if (!$site->isFragment($kind)) return null;
+            $this->deps['kind:' . $site->id . ':' . $kind] = true;
+            $id = $this->db->value("SELECT id FROM item WHERE site_id = ? AND kind = ? AND item_key = ? AND state = 'active'", [$site->id, $kind, $key]);
+            if ($id === null) return null;
+            $this->deps['item:' . $id] = true;
+            $lang = (string) ($context['site']['lang'] ?? $site->defaultLanguage);
+            if (!$this->indexing->open($site, (int) $id, $lang)) return null;
+            $current = $this->publication->current((int) $id, $lang);
+            return $current['fields'] ?? null;
+        }, ['needs_context' => true]));
         // image('/media/ab/<sha>.avif', {sizes: '20rem', class: '...'}): the full img of a library image, as rewrite() makes it
         $twig->addFunction(new TwigFunction('image', function (array $context, string $src, array $attrs = []) use ($site): string {
             $attrs = array_map('strval', $attrs);

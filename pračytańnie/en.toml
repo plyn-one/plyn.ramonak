@@ -50,7 +50,7 @@
 "file:public/index.php" = "the front controller: a request no built page answers"
 "file:src/Bridge/Bridge.php" = "POST /_ramonak/api: checks the signature, time and nonce of a request from Klučnik and runs its operation as the actor it names"
 "file:src/Config.php" = "the configuration of an installation, read from shared/config.php outside every release"
-"file:src/Content/Content.php" = "items and their immutable versions, fields checked against the kind of the site"
+"file:src/Content/Content.php" = "items and their immutable versions, fields checked against the kind of the site; a kind with fragment=true has ordinary versioned localized content and publications but no independent page route; templates read exact-language published fields with fragment(kind,key), or null when absent or a machine translation lacks review. Built pages depend on the kind and item, so publication, rollback, unpublication and review invalidate them."
 "file:src/Content/Publication.php" = "publications, the only public state: publish, rollback by publishing an earlier version, unpublish, history, reviews"
 "file:src/Content/Routes.php" = "paths of a site: one per item and language, old paths kept as one-hop 301s, redirects and 410"
 "file:src/Db.php" = "the only way to the database: prepared statements, transactions, and the dialect of MariaDB and SQLite"

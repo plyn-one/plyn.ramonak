@@ -118,6 +118,57 @@ final class KernelTest extends TestCase
         $this->assertSame($r->body, file_get_contents($this->dir . '/public/_cache/example.test/index.html'));
     }
 
+    public function testSharedFragmentHasVersionedLocalizedContentWithoutARoute(): void
+    {
+        $this->page('fragment-test', 'page', '/fragment-test', ['title' => 'Page', 'body' => '<p>Page text</p>']);
+        self::assertStringNotContainsString('shared-block', $this->get('/fragment-test')->body);
+        $cached = $this->dir . '/public/_cache/example.test/fragment-test/index.html';
+        self::assertFileExists($cached);
+        $this->op('content.create', ['kind' => 'shared_block', 'item' => 'footer']);
+        $a = $this->op('content.save', ['item' => 'footer', 'lang' => 'ru', 'fields' => ['body' => '<p>First</p>'], 'publish' => true]);
+        self::assertFileDoesNotExist($cached, 'a page built before the fragment existed depends on its kind');
+        self::assertStringContainsString('<aside class="shared-block"><p>First</p></aside>', $this->get('/fragment-test')->body);
+        $b = $this->op('content.save', ['item' => 'footer', 'lang' => 'ru', 'fields' => ['body' => '<p>Second</p>']]);
+        self::assertStringNotContainsString('<p>Second</p>', $this->get('/fragment-test')->body, 'draft is not public');
+        $this->op('publication.publish', ['item' => 'footer', 'lang' => 'ru', 'version' => $b['version']]);
+        self::assertStringContainsString('<p>Second</p>', $this->get('/fragment-test')->body);
+        $this->op('publication.rollback', ['item' => 'footer', 'lang' => 'ru', 'version' => $a['version']]);
+        self::assertStringContainsString('<p>First</p>', $this->get('/fragment-test')->body);
+        $this->op('content.save', ['item' => 'fragment-test', 'lang' => 'en', 'fields' => ['title' => 'Page']]);
+        $this->op('route.set', ['item' => 'fragment-test', 'lang' => 'en', 'path' => '/en/fragment-test']);
+        $this->op('publication.publish', ['item' => 'fragment-test', 'lang' => 'en']);
+        self::assertStringNotContainsString('shared-block', $this->get('/en/fragment-test')->body, 'no cross-language fallback');
+        try {
+            $this->op('route.set', ['item' => 'footer', 'lang' => 'ru', 'path' => '/footer']);
+            self::fail('Fragment received a page route');
+        } catch (OperationError $e) {
+            self::assertSame('fragment_route', $e->error);
+        }
+        self::assertSame(404, $this->get('/footer')->status);
+        $this->op('publication.unpublish', ['item' => 'footer', 'lang' => 'ru']);
+        self::assertStringNotContainsString('shared-block', $this->get('/fragment-test')->body);
+    }
+
+    public function testSharedFragmentMachineTranslationRequiresReviewBeforeInclusion(): void
+    {
+        $this->page('fragment-test', 'page', '/fragment-test', ['title' => 'Page']);
+        $this->op('content.save', ['item' => 'fragment-test', 'lang' => 'en', 'fields' => ['title' => 'English']]);
+        $this->op('route.set', ['item' => 'fragment-test', 'lang' => 'en', 'path' => '/en/fragment-test']);
+        $this->op('publication.publish', ['item' => 'fragment-test', 'lang' => 'en']);
+        $this->op('content.create', ['kind' => 'shared_block', 'item' => 'footer']);
+        $this->op('content.save', ['item' => 'footer', 'lang' => 'ru', 'fields' => ['body' => '<p>Shared text</p>'], 'publish' => true]);
+        $this->k->queue->run($this->k->jobHandlers());
+        $item = $this->k->db->one("SELECT id FROM item WHERE item_key = 'footer' AND site_id = ?", [$this->site->id]);
+        self::assertSame('machine', $this->op('content.read', ['item' => 'footer'])['languages']['en']['latest']['origin']);
+        self::assertSame(0, (int) $this->k->db->value('SELECT COUNT(*) FROM route WHERE item_id = ?', [$item['id']]));
+        self::assertStringNotContainsString('shared-block', $this->get('/en/fragment-test')->body);
+        foreach (['reviewer-a', 'reviewer-b'] as $reviewer) {
+            $this->op('review.add', ['item' => 'footer', 'lang' => 'en', 'verdict' => 'ok_for_now'], new Actor('m-3', 'supracoŭnik', $reviewer));
+        }
+        self::assertStringContainsString('[en] <p>Shared text</p>', $this->get('/en/fragment-test')->body);
+        self::assertStringNotContainsString('/en/footer', $this->get('/sitemap.xml')->body);
+    }
+
     public function testOptionalPrastoraAdapterRendersWithoutDuplicatingCmsAuthorities(): void
     {
         $this->page('adapter-demo', 'prastora_demo', '/adapter-demo',

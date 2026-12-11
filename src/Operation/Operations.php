@@ -343,12 +343,12 @@ final class Operations
     private function publishVersion(Site $site, Actor $actor, array $item, string $lang, int $version): array
     {
         $path = $this->routes->pathOf((int) $item['id'], $lang);
-        if ($path === null) {
+        if ($path === null && !$site->isFragment((string) $item['kind'])) {
             throw new OperationError('route_missing', "Item {$item['item_key']} has no path in {$lang}: set one with route.set");
         }
         $published = $this->publication->publish($site, (int) $item['id'], $lang, $version, $actor->label());
         $published['pages_removed'] = $this->cache->invalidate(['item:' . $item['id'], 'kind:' . $site->id . ':' . $item['kind']]);
-        $this->notify($site, [$path]);
+        $this->notify($site, $path === null ? [] : [$path]);
         $origin = (string) $this->db->value('SELECT origin FROM item_version WHERE id = ?', [$version]);
         if ($origin === 'source') {
             $published['translations_queued'] = $this->queueTranslations($site, $item, $lang, $version);
@@ -377,7 +377,7 @@ final class Operations
         if ($version === 0 || $this->content->version($version)['item_id'] != $item['id']) {
             throw new OperationError('version_unknown', "Item {$item['item_key']} has no such version in {$lang}", 404);
         }
-        if ($this->routes->pathOf((int) $item['id'], $lang) === null) {
+        if (!$site->isFragment((string) $item['kind']) && $this->routes->pathOf((int) $item['id'], $lang) === null) {
             throw new OperationError('route_missing', "Item {$item['item_key']} has no path in {$lang}: set one with route.set");
         }
         $job = $this->queue->push('publish', ['site' => $site->key, 'item' => $item['item_key'], 'lang' => $lang, 'version' => $version, 'by' => $actor->member,

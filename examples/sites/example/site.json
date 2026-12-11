@@ -26,6 +26,10 @@
     }
   ],
   "kinds": {
+    "shared_block": {
+      "fragment": true,
+      "fields": { "body": { "type": "html", "required": true } }
+    },
     "prastora_demo": {
       "template": "prastora-demo.twig",
       "fields": {
