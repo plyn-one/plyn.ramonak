@@ -189,6 +189,7 @@ try {
         case 'site:deploy':
         case 'site:deploy-assets':
         case 'site:rollback':
+        case 'site:rollback-assets':
             // an installation keeps its releases in releases/<commit> beside current, shared/ and var/
             if (basename(dirname(__DIR__, 2)) !== 'releases') {
                 throw new InvalidArgumentException('release: run the bin/ramonak of a release of an installation (<base>/releases/<commit>/bin/ramonak)');
@@ -249,7 +250,7 @@ try {
                 }, $by, $kernel->sites->keys()),
                 'site:deploy', 'site:deploy-assets' => $release->site($args[1] ?? throw new InvalidArgumentException('site:deploy <site> <dir> [--by=name]'),
                     realpath($args[2] ?? '') ?: throw new InvalidArgumentException('site:deploy <site> <dir>: no such folder'), $by, $args[0] === 'site:deploy-assets'),
-                'site:rollback' => $release->siteRollback($args[1] ?? throw new InvalidArgumentException('site:rollback <site> [--by=name]'), $by),
+                'site:rollback', 'site:rollback-assets' => $release->siteRollback($args[1] ?? throw new InvalidArgumentException('site:rollback <site> [--by=name]'), $by),
                 default => $release->status(),
             });
             break;
@@ -260,7 +261,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site>\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site> | site:rollback-assets <site>\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {

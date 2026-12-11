@@ -307,6 +307,35 @@ final class ReleaseTest extends TestCase
         $this->assertSame('unmanaged data', file_get_contents($this->root . '/assets/data.js'));
     }
 
+    public function testSiteRollbackRefusesDriftAndReturnsTheNewerSiteWhenThePreviousFails(): void
+    {
+        $r = $this->adoptAssets();
+        $r->site('demo', $this->assetSource($this->base . '/up/new', 'new', ['app.js' => 'new code']), 'test', true);
+        file_put_contents($this->root . '/assets/app.js', 'manual drift');
+        try {
+            $r->siteRollback('demo', 'test');
+            $this->fail('rollback overwrote drift');
+        } catch (OperationError $e) {
+            $this->assertSame('site_assets_drift', $e->error);
+        }
+        $this->assertSame('new', $this->siteWord());
+        $this->assertSame('manual drift', file_get_contents($this->root . '/assets/app.js'));
+        file_put_contents($this->root . '/assets/app.js', 'new code');
+        $this->siteProbe = fn (): array => $this->siteWord() === 'old' ? ['demo.example' => '500'] : [];
+        try {
+            $r->siteRollback('demo', 'test');
+            $this->fail('a failing rollback stayed');
+        } catch (OperationError $e) {
+            $this->assertSame('site_failing', $e->error);
+        }
+        $this->assertSame('new', $this->siteWord());
+        $this->assertSame('new code', file_get_contents($this->root . '/assets/app.js'));
+        $this->siteProbe = null;
+        $r->siteRollback('demo', 'test');
+        $this->assertSame('old', $this->siteWord());
+        $this->assertSame('old code', file_get_contents($this->root . '/assets/app.js'));
+    }
+
     public function testAssetPublicationNeedsAnExplicitNonOverlappingRoot(): void
     {
         $this->adoptAssets();
