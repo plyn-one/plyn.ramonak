@@ -322,6 +322,21 @@ final class ReleaseTest extends TestCase
         $this->assertSame('old code', file_get_contents($this->root . '/assets/app.js'));
     }
 
+    public function testVersionedCodeMustMatchItsContentAndCannotBeOverwritten(): void
+    {
+        $r = $this->adoptAssets();
+        $name = 'app-' . substr(hash('sha256', 'version one'), 0, 10) . '.js';
+        $r->site('demo', $this->assetSource($this->base . '/up/versioned', 'new', [$name => 'version one']), 'test', true);
+        try {
+            $r->site('demo', $this->assetSource($this->base . '/up/wrong-version', 'bad', [$name => 'different']), 'test', true);
+            $this->fail('versioned URL overwritten');
+        } catch (OperationError $e) {
+            $this->assertSame('site_assets_version', $e->error);
+        }
+        $this->assertSame('version one', file_get_contents($this->root . '/assets/' . $name));
+        $this->assertSame('new', $this->siteWord());
+    }
+
     public function testFailedSiteRefreshRollsBack(): void
     {
         $r = $this->adoptAssets();

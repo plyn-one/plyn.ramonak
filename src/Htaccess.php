@@ -101,9 +101,16 @@ ErrorDocument 404 /index.php
   AddOutputFilterByType DEFLATE text/html text/css text/plain text/xml application/xml application/javascript application/json image/svg+xml
 </IfModule>
 
-<FilesMatch "\\.(css|js|webp|avif|png|jpe?g|svg|woff2)$">
+# Only content-versioned code URLs can be immutable; stable CSS/JS names must revalidate.
+<FilesMatch "(?:\\.(webp|avif|png|jpe?g|svg|woff2)$|-[0-9a-f]{10,64}\\.(css|js)$)">
   <IfModule mod_headers.c>
     Header set Cache-Control "public, max-age=31536000, immutable"
+  </IfModule>
+</FilesMatch>
+
+<FilesMatch "^(?!.*-[0-9a-f]{10,64}\\.(css|js)$).*\\.(css|js)$">
+  <IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=0, must-revalidate"
   </IfModule>
 </FilesMatch>
 

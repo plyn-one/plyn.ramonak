@@ -266,6 +266,10 @@ final class Release
                 throw new OperationError('site_assets_source', 'Code asset disappeared from the source', 409);
             }
             $old = self::assetBytes($root . '/' . $name);
+            if (preg_match('/-([0-9a-f]{10,64})\.(?:css|js)$/D', $name, $version)
+                && (!str_starts_with(hash('sha256', $next), $version[1]) || ($old !== null && $old !== $next))) {
+                throw new OperationError('site_assets_version', 'A content-versioned asset must match its SHA-256 name and must not change in place', 422);
+            }
             $managed = self::assetBytes($previous . '/' . $name);
             if (($managed !== null && $old !== $managed) || ($managed === null && $old !== null && $old !== $next)) {
                 throw new OperationError('site_assets_drift', 'The public asset differs from the managed source; adopt existing files exactly before changing them', 409);

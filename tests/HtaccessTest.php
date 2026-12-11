@@ -19,6 +19,19 @@ final class HtaccessTest extends TestCase
         $this->assertStringContainsString("  RewriteCond %{ENV:REDIRECT_STATUS} ^\$\n  RewriteCond %{THE_REQUEST}", $ht);
     }
 
+    public function testStableCodeUrlsRevalidateAndVersionedCodeIsImmutable(): void
+    {
+        $ht = Htaccess::render(false);
+        preg_match_all('~<FilesMatch "([^"]+)">(.*?)</FilesMatch>~s', $ht, $blocks, PREG_SET_ORDER);
+        foreach (['site.css' => 'must-revalidate', 'app.js' => 'must-revalidate',
+            'app-0123456789.js' => 'immutable', 'theme-abcdef0123.css' => 'immutable',
+            'photo.webp' => 'immutable', 'page.html' => 'must-revalidate'] as $name => $policy) {
+            $matching = array_values(array_filter($blocks, static fn ($b) => preg_match('~' . $b[1] . '~', $name) === 1));
+            $this->assertCount(1, $matching, $name);
+            $this->assertStringContainsString($policy, $matching[0][2], $name);
+        }
+    }
+
     public function testTheHeadersOfSafetyAreTheConfigurations(): void
     {
         $ht = Htaccess::render(false);
