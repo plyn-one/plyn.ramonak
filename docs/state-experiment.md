@@ -97,3 +97,30 @@ Metadata memory grows with reference count; no claim of constant total memory.
 No production change or cloud adapter.
 
 The 30-state workload now runs both formats against the same bytes and prints actual v2 counters and timings (16 KiB database blocks, 256 KiB for other entries). StateStreamingTest also writes 80 MiB of synthetic high-entropy files incrementally, modifies one 16 KiB block and restores the complete state, reporting logical object calls and incremental PHP memory peaks. The larger byte fixture is not a live database. These are local tests, not cloud billing or production recovery evidence.
+
+
+## Stable-region experiment (not a third format)
+
+StateRegionModel is a test-only executable representation. Split each named entry into stable
+1 or 4 MiB regions, each using either a full zlib-compressed basis or a basis plus one
+cumulative patch. Store basis 16 KiB block hashes in the JSON manifest, compare the current
+local bytes with those hashes; a patch is sorted index (2-byte big endian), length (4-byte
+big endian), bytes. The patch represents the difference from the basis, not the previous
+version. Reversion to basis drops the patch; length changes create a new basis. Choose a
+new basis when compressed patch + modeled 28-byte envelope exceeds 25% or 50% of compressed
+full region + envelope. An optional stable small-file bundle concatenates non-db entries of
+at most 256 KiB (sorted by name, explicit offsets/lengths). It deliberately tests the effect
+of packing small files together, including shifts when lengths change. No global
+cross-region deduplication. No prior data reads on save; a manifest read and publication last.
+Restore reconstructs actual bytes using only the selected manifest and at most two objects
+per region, verifies region hashes, and compares all reconstructed bytes in the workload.
+The objects are actual compressed bytes plus random 28-byte size overhead, NOT encrypted
+or a proposed production format. The experiment is memory-bound and uses synthetic data only.
+
+StateWorkloadTest compares the models on the same 30 actual SQLite / ordered SQL / media
+states as v2, then on 180 synthetic page-like states (hot and scattered changes, truncation,
+regrowth and reversion). The latter uses actual v2 in-memory object storage as control.
+Both count object operations, not billed B2 transactions. Region report includes all history
+bytes and reachability for the illustrative sample of last 7 states, ages 7/14/21/28 and
+30/60/90; not calendar-based retention or deletion. The sample has no equivalent v2
+reachability calculation. No production changes, crypto review or performance claim.

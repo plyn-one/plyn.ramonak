@@ -7,6 +7,8 @@ use PHPUnit\Framework\TestCase;
 use Ramonak\State\DirectoryStore;
 use Ramonak\State\Repository;
 
+require_once __DIR__ . '/StateRegionModel.php';
+
 /** Reproducible, wholly synthetic 30-state workload; never opens a configured installation. */
 final class StateWorkloadTest extends TestCase
 {
@@ -110,6 +112,7 @@ final class StateWorkloadTest extends TestCase
             $previous[$name]=[];
             $estimates[$name]=['new_raw'=>0,'compressed'=>0,'packs'=>0,'max_refs'=>0];
         }
+        $regionModels=self::regionModels();
         $parent=null;
         $streamParent=null;
         $streamTotals=['new_raw'=>0,'read_bytes'=>0,'written_bytes'=>0,'save_get'=>0,'save_put'=>0,
@@ -145,6 +148,7 @@ final class StateWorkloadTest extends TestCase
                 }
                 $entries=self::capture($db,$root.'/capture.sqlite',$media,$revision);
                 ksort($entries,SORT_STRING);
+                foreach($regionModels as $model) self::assertSame($entries,$model->restore($model->save($entries)));
                 $store=new DirectoryStore($root.'/objects');
                 $before=hrtime(true);
                 $result=(new Repository($store,$key))->save($entries,$parent);
@@ -231,7 +235,8 @@ final class StateWorkloadTest extends TestCase
                 'median_restore_ms'=>round(($restoreMs[14]+$restoreMs[15])/2,1),
                 'process_peak_bytes'=>memory_get_peak_usage(true),'layouts'=>$estimates,'stream'=>$streamTotals,
                 'stream_median_save_ms'=>round(($streamSaveMs[14]+$streamSaveMs[15])/2,1),
-                'stream_median_restore_ms'=>round(($streamRestoreMs[14]+$streamRestoreMs[15])/2,1)],JSON_THROW_ON_ERROR)."\n");
+                'stream_median_restore_ms'=>round(($streamRestoreMs[14]+$streamRestoreMs[15])/2,1),
+                'regions'=>array_map(static fn($m)=>$m->report(),$regionModels)],JSON_THROW_ON_ERROR)."\n");
         } finally {
             $db->close();
             self::removeTree($root);
@@ -247,6 +252,106 @@ final class StateWorkloadTest extends TestCase
             else unlink($f->getPathname());
         }
         rmdir($root);
+    }
+
+
+    private static function regionModels(): array
+    {
+        return [
+            'full-4m'=>new StateRegionModel(4194304,0.0),
+            'delta-1m-25'=>new StateRegionModel(1048576,0.25),
+            'delta-4m-25'=>new StateRegionModel(4194304,0.25),
+            'delta-4m-50'=>new StateRegionModel(4194304,0.5),
+            'bundle-4m-25'=>new StateRegionModel(4194304,0.25,true),
+        ];
+    }
+
+    public function testLongRegionHistoryAndReversion(): void
+    {
+        // 180 synthetic states, 4 MiB page-like file, repeated hot and scattered changes,
+        // truncation, regrowth, complete reversion. Compressible but distinct blocks.
+        $blocks=[];
+        for($i=0;$i<256;$i++) $blocks[]=str_repeat(self::bytes('long-base-'.$i,1024),16);
+        $base=$blocks;
+        $models=self::regionModels();
+        // Compare with actual experiment-2 on the same bytes via bounded in-memory test store.
+        $store=new class implements \Ramonak\State\ObjectStore {
+            public array $objects=[];
+            public int $gets=0,$puts=0,$read=0,$written=0;
+            public function put(string $name,string $bytes):void {
+                if(isset($this->objects[$name]) && $this->objects[$name]!==$bytes) throw new \RuntimeException('Object conflict');
+                $this->objects[$name]=$bytes;$this->puts++;$this->written+=strlen($bytes);
+            }
+            public function get(string $name):string {
+                $bytes=$this->objects[$name]??throw new \RuntimeException('Missing object');
+                $this->gets++;$this->read+=strlen($bytes);return $bytes;
+            }
+        };
+        $key=random_bytes(32);
+        $root=sys_get_temp_dir().'/state-region-long-'.bin2hex(random_bytes(8));
+        mkdir($root,0700);
+        $parent=null;
+        $stats=['save_get'=>0,'save_put'=>0,'write_bytes'=>0,'save_read_bytes'=>0,'restore_get'=>0,'restore_bytes'=>0,'max_restore_get'=>0,'last_restore_get'=>0,'unchanged'=>0];
+        $history=[];
+        try {
+            for($day=0;$day<180;$day++) {
+                if ($day>0 && ($day%10!==0 || $day===60 || $day===90)) {
+                    $i=($day%3===0)?7:($day*37)%count($blocks);
+                    $blocks[$i]=str_repeat(self::bytes('long-change-'.$day,1024),16);
+                    if($day===60) $blocks=array_slice($blocks,0,240);
+                    if($day===61) $blocks=array_merge($blocks,array_slice($base,240));
+                    if($day===90) $blocks=$base;
+                }
+                $entries=['db/main'=>implode('',$blocks),'config/site.json'=>'{}','media/cover'=>str_repeat('static-fixture',8192)];
+                ksort($entries,SORT_STRING);
+                foreach($models as $model) self::assertSame($entries,$model->restore($model->save($entries)));
+                $files=[];
+                foreach($entries as $name=>$bytes) {
+                    $path=$root.'/'.hash('sha256',$name);
+                    self::assertSame(strlen($bytes),file_put_contents($path,$bytes));
+                    $files[$name]=['path'=>$path,'block_size'=>str_starts_with($name,'db/')?16384:Repository::BLOCK];
+                }
+                $before=[$store->gets,$store->puts,$store->read,$store->written];
+                $r=new Repository($store,$key);
+                $saved=$r->saveFiles($files,$parent);
+                $parent=$saved['state'];
+                $history[]=$parent;
+                $stats['save_get']+=$store->gets-$before[0];$stats['save_put']+=$store->puts-$before[1];
+                $stats['save_read_bytes']+=$store->read-$before[2];$stats['write_bytes']+=$store->written-$before[3];
+                $stats['unchanged']+=(int)$saved['unchanged'];
+                $before=[$store->gets,$store->read];
+                self::assertSame($entries,$r->restore($parent));
+                $stats['last_restore_get']=$store->gets-$before[0];
+                $stats['restore_get']+=$stats['last_restore_get'];
+                $stats['max_restore_get']=max($stats['max_restore_get'],$stats['last_restore_get']);
+                $stats['restore_bytes']+=$store->read-$before[1];
+            }
+            self::assertSame(179,$stats['save_get']);
+            // Reopen a historical state independently, after all later writes.
+            $r=new Repository($store,$key);
+            self::assertSame(implode('',$base),$r->restore($history[0])['db/main']);
+            $stats['all_history_bytes']=array_sum(array_map('strlen',$store->objects));
+            fwrite(STDERR,"\nSTATE_REGION_LONG ".json_encode(['states'=>180,'v2'=>$stats,
+                'regions'=>array_map(static fn($m)=>$m->report(),$models)],JSON_THROW_ON_ERROR)."\n");
+        } finally { self::removeTree($root); }
+    }
+
+    public function testRegionModelReturnsToBasisAndRetainsHistory(): void
+    {
+        $model=new StateRegionModel(4194304,0.5);
+        $a=str_repeat('a',16384).self::bytes('region-base',65536);
+        $b='x'.substr($a,1);
+        $one=$model->save(['db/main'=>$a]);
+        $two=$model->save(['db/main'=>$b]);
+        $before=$model->report();
+        $three=$model->save(['db/main'=>$a]);
+        $after=$model->report();
+        self::assertSame(1,$after['save_put']-$before['save_put']); // manifest only
+        self::assertSame(['db/main'=>$a],$model->restore($three));
+        self::assertSame(['db/main'=>$b],$model->restore($two));
+        self::assertSame(['db/main'=>$a],$model->restore($one));
+        $short=substr($a,0,50000);
+        self::assertSame(['db/main'=>$short],$model->restore($model->save(['db/main'=>$short])));
     }
 
 }
