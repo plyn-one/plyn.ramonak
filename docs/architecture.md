@@ -319,6 +319,35 @@ removal and symbolic links are not followed. Old backups require classification 
 release and site rollback files, published media, secrets and disaster-recovery backups are outside this cleanup.
 A workspace is temporary, not a replacement for independently verified disaster-recovery backups.
 
+### Disaster recovery
+
+The opt-in CLI uses Restic (installed by the owner) and the frame Klučnik's scoped B2 credential.
+Configure backup in shared/config.php: restic (absolute executable, default /usr/bin/restic),
+credential_file (private JSON from backblaze deliver_key), password_file (private file, at least
+32 characters, independently recoverable outside the hosting account), sources (nonempty list of
+explicit absolute paths), optional mariadb_dump (absolute executable). Include the site declarations,
+templates, required media/assets, configuration files and auxiliary application data explicitly.
+Do not include the live database, WAL, cache, workspaces, releases, credential file or password file.
+A SQLite snapshot uses the online backup API and integrity_check. MariaDB uses a single-transaction
+dump of InnoDB tables with credentials in a private temporary client file, never in arguments.
+The manifest records the engine commit and database SHA-256; a backup with a failed command is not
+reported as successful. The database staging workspace expires after one day through Storage.
+
+Run backup:init once, then backup:run, backup:status, backup:verify (reads all repository data),
+backup:restore <full-snapshot-id>. Restore always uses a new private workspace, verifies Restic's
+restored files and the database checksum, and checks SQLite integrity. A MariaDB dump needs an
+additional import into a distinct database; this CLI never imports into the live database. Finish
+the restore workspace after inspection. Recover the recorded engine release and map the restored
+absolute source paths onto the new installation; do not activate restored jobs or mail before review.
+
+Use a separate repository per installation and a single writer. These operations share the release
+lock, use --no-lock with a non-deleting B2 key, and require external serialization of any other
+reader/writer or maintenance tool. Never run prune concurrently. The proposed retention is 7 daily,
+4 weekly, 3 monthly snapshots, but remote deletion is not implemented; it needs separate authority
+and verification. Schedule backup:run separately from jobs:run; monitor age/failure and rotate the
+scoped B2 key before expiration. No automatic backup or live restore is enabled by this release.
+
+
 ## 11. Growing
 
 What the first slice keeps open, so that a large application does not need another engine:
