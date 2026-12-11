@@ -50,6 +50,8 @@ kola = "usie"
 "file:src/Csp.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/CspTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Release.php" = { faza = "ściah", rola = "prajava" }
+"file:src/Storage.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/StorageTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/ReleaseTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/HtaccessTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Http/Request.php" = { faza = "ściah", rola = "prajava" }

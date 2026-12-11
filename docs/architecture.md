@@ -284,6 +284,23 @@ release stays for rollback. Secrets and the database settings live in `shared/`,
 document root. Upload and switch go through the hosting connection of the frame's Klučnik; the first installation is the
 same steps done once by an administrator's agent.
 
+### Storage of temporary work
+
+Agents creating temporary files use `bin/ramonak storage:create <kind> <task> <purpose>` and write only to
+the returned private `path` (data/ under var/workspaces). The task references the frame's journal; the
+purpose explains why this workspace exists. `storage:finish <id>` is called only after workers no longer
+need the files. Completion starts retention: work 24 hours, backup and migration 7 days.
+Active work is never expired by age; old active work is flagged for review. Repeated finish does not extend
+retention. No secrets belong in the metadata.
+
+`storage:status` reports managed workspaces, logical file bytes, purpose, task and expiry, plus unclassified
+entries in the old backups directory. `storage:prune --dry-run` previews eligible work; `storage:prune --apply`
+removes only completed expired managed workspaces. Set `storage_auto_prune` to true in shared/config.php to
+perform the same cleanup once daily through jobs:run. It is off by default. No arbitrary path is accepted for
+removal and symbolic links are not followed. Old backups require classification by the owner; database revisions,
+release and site rollback files, published media, secrets and disaster-recovery backups are outside this cleanup.
+A workspace is temporary, not a replacement for independently verified disaster-recovery backups.
+
 ## 11. Growing
 
 What the first slice keeps open, so that a large application does not need another engine:

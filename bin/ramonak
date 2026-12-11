@@ -16,6 +16,10 @@ declare(strict_types=1);
 //                                 Klučnik gives one; for the installation's administrator
 //   search:sync [limit]           bring the search of the sites that declare it up to their publications (jobs:run does too)
 //   search:embed [limit]          give the documents of the search their meaning by the model of search_embeddings (jobs:run does too)
+//   storage:status                inventory of managed private workspaces and old backups
+//   storage:create <kind> <task> <purpose>  create work, backup or migration workspace
+//   storage:finish <id>           complete workspace and start retention
+//   storage:prune --dry-run|--apply  preview or remove expired completed work
 //   cache:purge [site]            remove a site's built pages, or every site's
 //   release <commit> [--by=name]  build the release of that commit of plyn-one/plyn.ramonak beside the running one, migrate,
 //                                 write the document root's .htaccess, switch current, purge, check every site's home and go
@@ -83,7 +87,35 @@ try {
                 touch($mark);
                 $result['media_cache'] = $kernel->images->clean((int) $config->get('media_cache_files', 60000), (int) $config->get('media_cache_mb', 2000) * 1024 * 1024);
             }
+            // Explicit opt-in; retry the next run if maintenance fails.
+            if ($config->get('storage_auto_prune', false) === true) {
+                $mark = $config->require('var_dir') . '/storage-cleaned';
+                if (!is_file($mark) || filemtime($mark) < time() - 86400) {
+                    try {
+                        $result['storage'] = (new Ramonak\Storage((string) $config->require('var_dir'), $installation))->prune(false);
+                        touch($mark);
+                    } catch (Ramonak\OperationError $e) {
+                        $result['storage'] = ['error' => $e->error];
+                    }
+                }
+            }
             $out($result);
+            break;
+        case 'storage:status':
+        case 'storage:create':
+        case 'storage:finish':
+        case 'storage:prune':
+            $storage = new Ramonak\Storage((string) $config->require('var_dir'), $installation);
+            $out(match ($args[0]) {
+                'storage:status' => $storage->status(),
+                'storage:create' => $storage->create($args[1] ?? '', $args[2] ?? '', $args[3] ?? ''),
+                'storage:finish' => $storage->finish($args[1] ?? ''),
+                'storage:prune' => match ($args[1] ?? '--dry-run') {
+                    '--dry-run' => $storage->prune(),
+                    '--apply' => $storage->prune(false),
+                    default => throw new Ramonak\OperationError('storage_input', 'Use --dry-run or --apply', 422),
+                },
+            });
             break;
         case 'op':
             $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('op <site> <operation> [json]: no such site');
@@ -218,7 +250,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | site:deploy <site> <dir> | site:rollback <site>\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | site:deploy <site> <dir> | site:rollback <site>\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {
