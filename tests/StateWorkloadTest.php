@@ -99,7 +99,7 @@ final class StateWorkloadTest extends TestCase
     {
         $root = sys_get_temp_dir().'/state-workload-'.bin2hex(random_bytes(8));
         mkdir($root,0700);
-        foreach (['objects','stream-objects','prepared','recovered'] as $d) mkdir($root.'/'.$d,0700);
+        foreach (['objects','stream-objects','region-objects','prepared','recovered'] as $d) mkdir($root.'/'.$d,0700);
         $db = new \SQLite3($root.'/live.sqlite');
         $key = random_bytes(32);
         $media = [];
@@ -115,6 +115,8 @@ final class StateWorkloadTest extends TestCase
         $regionModels=self::regionModels();
         $parent=null;
         $streamParent=null;
+        $regionParent=null;
+        $regionTotals=['save_get'=>0,'save_put'=>0,'write_bytes'=>0,'save_read_bytes'=>0,'restore_get'=>0,'restore_bytes'=>0,'max_restore_get'=>0,'last_restore_get'=>0,'unchanged'=>0];
         $streamTotals=['new_raw'=>0,'read_bytes'=>0,'written_bytes'=>0,'save_get'=>0,'save_put'=>0,
             'restore_get'=>0,'restore_read_bytes'=>0,'unchanged'=>0,'max_restore_get'=>0];
         $streamSaveMs=$streamRestoreMs=[];
@@ -217,6 +219,30 @@ final class StateWorkloadTest extends TestCase
                 $streamTotals['restore_read_bytes']+=$c['read_bytes'];
                 $streamTotals['max_restore_get']=max($streamTotals['max_restore_get'],$c['gets']);
                 self::removeTree($recovered['path']);
+                $store=new DirectoryStore($root.'/region-objects');
+                $r=new Repository($store,$key);
+                // Reproduce the earlier bundle model exactly, as a comparative test.
+                foreach($files as $name=>&$file) if(!str_starts_with($name,'db/') && strlen($entries[$name])<=262144) $file['group']='small';
+                unset($file);
+                $saved=$r->saveRegionFiles($files,$regionParent);
+                $c=$store->counters();
+                self::assertSame($regionParent===null?0:1,$c['gets']);
+                self::assertSame($saved['unchanged']?0:$saved['data_objects']+1,$c['puts']);
+                $regionParent=$saved['state'];
+                $regionTotals['save_get']+=$c['gets'];$regionTotals['save_put']+=$c['puts'];
+                $regionTotals['write_bytes']+=$c['written_bytes'];$regionTotals['save_read_bytes']+=$c['read_bytes'];
+                $regionTotals['unchanged']+=(int)$saved['unchanged'];
+                $store=new DirectoryStore($root.'/region-objects');
+                $recovered=(new Repository($store,$key))->restoreFiles($regionParent,$root.'/recovered');
+                foreach($entries as $name=>$bytes) self::assertSame(hash('sha256',$bytes),hash_file('sha256',$recovered['path'].'/'.$name));
+                $check=new \SQLite3($recovered['path'].'/db/main.sqlite',SQLITE3_OPEN_READONLY);
+                self::assertSame('ok',$check->querySingle('PRAGMA integrity_check'));
+                self::assertSame($db->querySingle('SELECT count(*) FROM article'),$check->querySingle('SELECT count(*) FROM article'));
+                $check->close();
+                $c=$store->counters();$regionTotals['last_restore_get']=$c['gets'];
+                $regionTotals['restore_get']+=$c['gets'];$regionTotals['restore_bytes']+=$c['read_bytes'];
+                $regionTotals['max_restore_get']=max($regionTotals['max_restore_get'],$c['gets']);
+                self::removeTree($recovered['path']);
                 foreach($variants as $name=>[$size,$pack,$cdc]) {
                     $e=self::layout($entries,$previous[$name],$size,$pack,$cdc);
                     foreach(['new_raw','compressed','packs'] as $k) $estimates[$name][$k]+=$e[$k];
@@ -227,6 +253,9 @@ final class StateWorkloadTest extends TestCase
             self::assertSame(29,$totals['save_get']);
             self::assertLessThan($totals['logical_bytes'],$totals['new_raw']);
             self::assertSame(29,$streamTotals['save_get']);
+            self::assertSame(29,$regionTotals['save_get']);
+            self::assertSame($streamTotals['unchanged'],$regionTotals['unchanged']);
+            self::assertLessThan($streamTotals['restore_get'],$regionTotals['restore_get']);
             self::assertSame($totals['unchanged'],$streamTotals['unchanged']);
             self::assertLessThan($totals['written_bytes'],$streamTotals['written_bytes']);
             sort($saveMs);sort($restoreMs);sort($streamSaveMs);sort($streamRestoreMs);
@@ -236,7 +265,7 @@ final class StateWorkloadTest extends TestCase
                 'process_peak_bytes'=>memory_get_peak_usage(true),'layouts'=>$estimates,'stream'=>$streamTotals,
                 'stream_median_save_ms'=>round(($streamSaveMs[14]+$streamSaveMs[15])/2,1),
                 'stream_median_restore_ms'=>round(($streamRestoreMs[14]+$streamRestoreMs[15])/2,1),
-                'regions'=>array_map(static fn($m)=>$m->report(),$regionModels)],JSON_THROW_ON_ERROR)."\n");
+                'regions'=>array_map(static fn($m)=>$m->report(),$regionModels),'v3'=>$regionTotals],JSON_THROW_ON_ERROR)."\n");
         } finally {
             $db->close();
             self::removeTree($root);
@@ -291,6 +320,9 @@ final class StateWorkloadTest extends TestCase
         $root=sys_get_temp_dir().'/state-region-long-'.bin2hex(random_bytes(8));
         mkdir($root,0700);
         $parent=null;
+        $regionParent=null;
+        mkdir($root.'/region-objects',0700);
+        $regionStats=['save_get'=>0,'save_put'=>0,'write_bytes'=>0,'save_read_bytes'=>0,'restore_get'=>0,'restore_bytes'=>0,'max_restore_get'=>0,'last_restore_get'=>0,'unchanged'=>0];
         $stats=['save_get'=>0,'save_put'=>0,'write_bytes'=>0,'save_read_bytes'=>0,'restore_get'=>0,'restore_bytes'=>0,'max_restore_get'=>0,'last_restore_get'=>0,'unchanged'=>0];
         $history=[];
         try {
@@ -325,14 +357,31 @@ final class StateWorkloadTest extends TestCase
                 $stats['restore_get']+=$stats['last_restore_get'];
                 $stats['max_restore_get']=max($stats['max_restore_get'],$stats['last_restore_get']);
                 $stats['restore_bytes']+=$store->read-$before[1];
+                $regionStore=new DirectoryStore($root.'/region-objects');
+                $r3=new Repository($regionStore,$key);
+                foreach($files as $name=>&$file) if(!str_starts_with($name,'db/')) $file['group']='small';
+                unset($file);
+                $saved=$r3->saveRegionFiles($files,$regionParent);
+                $regionParent=$saved['state'];$c=$regionStore->counters();
+                $regionStats['save_get']+=$c['gets'];$regionStats['save_put']+=$c['puts'];
+                $regionStats['write_bytes']+=$c['written_bytes'];$regionStats['save_read_bytes']+=$c['read_bytes'];
+                $regionStats['unchanged']+=(int)$saved['unchanged'];
+                $regionStore=new DirectoryStore($root.'/region-objects');
+                self::assertSame($entries,(new Repository($regionStore,$key))->restore($regionParent));
+                $c=$regionStore->counters();$regionStats['last_restore_get']=$c['gets'];
+                $regionStats['restore_get']+=$c['gets'];$regionStats['restore_bytes']+=$c['read_bytes'];
+                $regionStats['max_restore_get']=max($regionStats['max_restore_get'],$c['gets']);
             }
             self::assertSame(179,$stats['save_get']);
+            self::assertSame(179,$regionStats['save_get']);
+            self::assertLessThan($stats['restore_get'],$regionStats['restore_get']);
+            self::assertLessThan($stats['write_bytes'],$regionStats['write_bytes']);
             // Reopen a historical state independently, after all later writes.
             $r=new Repository($store,$key);
             self::assertSame(implode('',$base),$r->restore($history[0])['db/main']);
             $stats['all_history_bytes']=array_sum(array_map('strlen',$store->objects));
             fwrite(STDERR,"\nSTATE_REGION_LONG ".json_encode(['states'=>180,'v2'=>$stats,
-                'regions'=>array_map(static fn($m)=>$m->report(),$models)],JSON_THROW_ON_ERROR)."\n");
+                'regions'=>array_map(static fn($m)=>$m->report(),$models),'v3'=>$regionStats],JSON_THROW_ON_ERROR)."\n");
         } finally { self::removeTree($root); }
     }
 
