@@ -42,6 +42,7 @@
 "file:src/State/ObjectStore.php" = "immutable object put/get contract"
 "file:src/State/DirectoryStore.php" = "private local object adapter and logical request counts"
 "file:src/State/Repository.php" = "encrypted packed blocks, parent manifest deduplication and self-contained recovery"
+"file:src/State/RegionLayout.php" = "authenticated stable-region representation, bounded cumulative differences, explicit small-file groups and recovery writes"
 "file:tests/StateRepositoryTest.php" = "state experiment: request counts, exact restore, corrupted objects, interruption and parent-independent recovery"
 "file:tests/StateWorkloadTest.php" = "30-state synthetic SQLite and ordered SQL workload, exact restore and alternative block/pack accounting"
 "file:tests/StateRegionModel.php" = "test-only executable region bases and cumulative deltas, exact recovery and object accounting"

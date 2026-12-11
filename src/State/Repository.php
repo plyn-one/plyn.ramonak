@@ -20,6 +20,7 @@ final class Repository
     private const MAX_REFS = 8192;
     private const MAX_STREAM_REFS = 24000;
     private const STREAM_FORMAT = 'ramonak-state/experiment-2';
+    public const REGION_FORMAT = 'ramonak-state/experiment-3';
     private const FORMAT = 'ramonak-state/experiment-1';
     private string $packKey;
     private string $stateKey;
@@ -37,7 +38,7 @@ final class Repository
     }
 
     private function id(string $bytes): string { return hash_hmac('sha256', $bytes, $this->idKey); }
-    private static function validId(mixed $id): bool { return is_string($id) && preg_match('/^[a-f0-9]{64}$/D', $id) === 1; }
+    public static function validId(mixed $id): bool { return is_string($id) && preg_match('/^[a-f0-9]{64}$/D', $id) === 1; }
 
     private function encode(string $kind, string $data): string
     {
@@ -72,7 +73,7 @@ final class Repository
         return $plain;
     }
 
-    private static function name(mixed $name): bool
+    public static function name(mixed $name): bool
     {
         // Logical portable names, not filesystem paths. Reject absolute paths, traversal,
         // backslashes, controls, empty segments and ambiguous numeric-only PHP array keys.
@@ -84,6 +85,7 @@ final class Repository
     private function manifest(string $id): array
     {
         $m = json_decode($this->read('state', $id), true, 64, JSON_THROW_ON_ERROR);
+        if (($m['format'] ?? null) === self::REGION_FORMAT) return RegionLayout::validate($m);
         $v2 = ($m['format'] ?? null) === self::STREAM_FORMAT;
         $limit = $v2 ? self::MAX_STREAM_STATE : self::MAX_STATE;
         $refLimit = $v2 ? self::MAX_STREAM_REFS : self::MAX_REFS;
@@ -144,6 +146,23 @@ final class Repository
      */
     public function saveFiles(array $files, ?string $parent = null): array
     {
+        return $this->saveSources($this->fileSources($files), $parent, true);
+    }
+
+    /** Opt-in v3: explicit group labels for small related files; no implicit bundling. */
+    public function saveRegionFiles(array $files, ?string $parent = null, int $threshold = 25): array
+    {
+        $sources = $this->fileSources($files);
+        $previous = $parent === null ? null : $this->manifest($parent);
+        return (new RegionLayout($this->idKey,
+            fn(string $bytes): string => $this->write('pack', $bytes),
+            fn(string $id): string => $this->read('pack', $id),
+            fn(array $m): string => $this->write('state', json_encode($m, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))
+        ))->save($sources, $files, $parent, $previous, $threshold);
+    }
+
+    private function fileSources(array $files): array
+    {
         if (count($files) > self::MAX_ENTRIES) throw new \InvalidArgumentException('Too many entries');
         $sources = [];
         foreach ($files as $name => $file) {
@@ -182,7 +201,7 @@ final class Repository
                     } finally { fclose($h); }
                 }];
         }
-        return $this->saveSources($sources, $parent, true);
+        return $sources;
     }
 
     private static function sameFile(array $expected, array|false $actual): void
@@ -284,17 +303,41 @@ final class Repository
         if (array_sum(array_column($m['entries'], 'size')) > self::MAX_STATE) {
             throw new \RuntimeException('Use restoreFiles for large states');
         }
-        $parts = iterator_to_array($this->verifiedBlocks($m));
         $result = [];
+        foreach ($m['entries'] as $name => $entry) $result[$name] = str_repeat("\0", $entry['size']);
+        foreach ($this->verifiedWrites($m) as [$name,$offset,$part]) {
+            $result[$name] = substr_replace($result[$name], $part, $offset, strlen($part));
+        }
         foreach ($m['entries'] as $name => $entry) {
-            $bytes = '';
-            foreach ($entry['blocks'] as $block) $bytes .= $parts[$block];
-            if (strlen($bytes) !== $entry['size'] || !hash_equals($entry['digest'], $this->id($bytes))) {
+            if (strlen($result[$name]) !== $entry['size'] || !hash_equals($entry['digest'], $this->id($result[$name]))) {
                 throw new \RuntimeException('Entry integrity mismatch');
             }
-            $result[$name] = $bytes;
         }
         return $result;
+    }
+
+    /** A single recovery path for memory and private file output. */
+    private function verifiedWrites(array $m): \Generator
+    {
+        if ($m['format'] === self::REGION_FORMAT) {
+            $layout = new RegionLayout($this->idKey,
+                fn(string $bytes): string => $this->write('pack', $bytes),
+                fn(string $id): string => $this->read('pack', $id),
+                fn(array $m): string => $this->write('state', json_encode($m, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)));
+            yield from $layout->writes($m);
+            return;
+        }
+        $uses = [];
+        foreach ($m['entries'] as $name => $entry) {
+            $offset = 0;
+            foreach ($entry['blocks'] as $block) {
+                $uses[$block][] = [$name, $offset];
+                $offset += $m['blocks'][$block]['size'];
+            }
+        }
+        foreach ($this->verifiedBlocks($m) as $block => $part) {
+            foreach ($uses[$block] as [$name, $offset]) yield [$name, $offset, $part];
+        }
     }
 
     /**
@@ -323,7 +366,6 @@ final class Repository
         if (!mkdir($stage, 0700)) throw new \RuntimeException('Cannot create private restore directory');
         $umask = umask(0077);
         try {
-            $uses = [];
             foreach ($m['entries'] as $name => $entry) {
                 $path = $stage . '/' . $name;
                 $dir = dirname($path);
@@ -333,14 +375,8 @@ final class Repository
                 try {
                     if (!chmod($path, 0600) || !ftruncate($h, $entry['size'])) throw new \RuntimeException('Cannot allocate restored file');
                 } finally { fclose($h); }
-                $offset = 0;
-                foreach ($entry['blocks'] as $block) {
-                    $uses[$block][] = [$name, $offset];
-                    $offset += $m['blocks'][$block]['size'];
-                }
             }
-            foreach ($this->verifiedBlocks($m) as $block => $part) {
-                foreach ($uses[$block] as [$name, $offset]) {
+            foreach ($this->verifiedWrites($m) as [$name, $offset, $part]) {
                     $h = fopen($stage . '/' . $name, 'r+b');
                     if (!$h) throw new \RuntimeException('Cannot open restored file');
                     try {
@@ -348,9 +384,7 @@ final class Repository
                             throw new \RuntimeException('Incomplete restore write');
                         }
                     } finally { fclose($h); }
-                }
             }
-            unset($uses);
             foreach ($m['entries'] as $name => $entry) {
                 $path = $stage . '/' . $name;
                 clearstatcache(true, $path);

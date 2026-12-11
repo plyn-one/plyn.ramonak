@@ -124,3 +124,38 @@ Both count object operations, not billed B2 transactions. Region report includes
 bytes and reachability for the illustrative sample of last 7 states, ages 7/14/21/28 and
 30/60/90; not calendar-based retention or deletion. The sample has no equivalent v2
 reachability calculation. No production changes, crypto review or performance claim.
+
+
+## Format experiment-3: bounded regional recovery
+
+Opt-in Repository::saveRegionFiles(files, parent=null, threshold=25) consumes the same
+prepared-file descriptors as v2, with optional group (portable logical name). Only files
+<=256 KiB may have a group. Files without a group each have stream f:<name>; explicitly
+grouped files concatenate in lexical name order in stream g:<group>. No implicit mixing of
+data types. Stream boundaries are fixed 4 MiB regions; changes use 16 KiB blocks.
+Empty entries are retained. Changing group membership/size can shift following entries.
+No global cross-region deduplication. No prior data GET on save; only parent manifest.
+Parent v1/v2 is accepted as provenance, but creates fresh v3 bases. V1/v2 readers in this
+Repository remain available; old software cannot read v3.
+
+Manifest JSON format ramonak-state/experiment-3, parent, entries (name -> size, keyed
+whole-file digest, stream, byte offset), streams (name -> size, ordered regions). Region
+fields: size, keyed digest of current bytes, basis (encrypted pack ID), base_hashes
+(ordered HMAC-SHA-256 of basis 16 KiB blocks), patch (null or encrypted pack ID).
+Basis plaintext is zlib compressed region bytes. Patch plaintext is zlib compressed
+sorted index (unsigned big-endian 2 bytes), length (unsigned big-endian 4 bytes), bytes.
+Patch describes current bytes relative to the original basis. Bounds checked before
+applying it. All data objects use existing authenticated pack envelope and manifest uses
+existing state envelope; HMAC/HKDF/AES-GCM labels unchanged. A whole state is verified
+with region and whole-file digests. No chain traversal, no metadata index needed.
+A region always uses at most two objects, read once each. If equal to parent region,
+reuse both; if equal to original basis, drop patch. Otherwise choose cumulative delta
+if its compressed bytes plus envelope <= threshold percent of compressed new basis
+plus envelope (integer 0..100); length changes or higher cost create fresh basis.
+Manifest committed last. Identical state returns previous ID. All history remains intact.
+
+Limits: 512 MiB logical, 4096 entries/streams, 40000 basis block hashes, 8 MiB + 28
+byte encrypted object limit. Metadata memory is bounded but grows with entries and
+regions. File recovery reuses existing isolated private staging and whole-file checks.
+Memory API remains bounded at 64 MiB. No GC, cloud calls, consistent live database
+capture, recovery key escrow, or production deployment. Still experimental, not audited.
