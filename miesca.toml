@@ -51,6 +51,7 @@ kola = "usie"
 "file:tests/CspTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Release.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Storage.php" = { faza = "ściah", rola = "prajava" }
+"file:src/PublicResources.php" = { faza = "ściah", rola = "prajava" }
 "dir:src/State" = { faza = "ściah", rola = "prajava" }
 "file:src/State/ObjectStore.php" = { faza = "ściah", rola = "prajava" }
 "file:src/State/DirectoryStore.php" = { faza = "ściah", rola = "prajava" }
@@ -60,6 +61,7 @@ kola = "usie"
 "file:src/Backup.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/BackupTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/StorageTest.php" = { faza = "ściah", rola = "prajava" }
+"file:tests/PublicResourcesTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/ReleaseTest.php" = { faza = "ściah", rola = "prajava" }
 "file:tests/HtaccessTest.php" = { faza = "ściah", rola = "prajava" }
 "file:src/Http/Request.php" = { faza = "ściah", rola = "prajava" }
@@ -162,6 +164,7 @@ kola = "usie"
 "file:migrations/010-stats-acquisition.sql" = { faza = "ściah", rola = "prajava" }
 "file:migrations/011-stats-arrivals.sql" = { faza = "ściah", rola = "prajava" }
 "file:migrations/012-stat-missing.sql" = { faza = "ściah", rola = "prajava" }
+"file:migrations/013-public-resources.sql" = { faza = "ściah", rola = "prajava" }
 "file:src/Render/Feed.php" = { faza = "ściah", rola = "prajava" }
 "file:templates/vynik/phrases.twig" = { faza = "ściah", rola = "prajava" }
 "file:templates/vynik/phrase-table.twig" = { faza = "ściah", rola = "prajava" }

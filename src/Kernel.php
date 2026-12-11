@@ -327,6 +327,9 @@ final class Kernel
         if (!in_array($request->method, ['GET', 'HEAD'], true)) {
             return new Response(405, '', ['Allow' => 'GET, HEAD']);
         }
+        if (($resource = (new PublicResources($this->db, $this->config))->serve($site, $request->path)) !== null) {
+            return $resource;
+        }
         if ($request->path === '/robots.txt') {
             return Response::text((new Sitemap($this->db, $this->config->experimental()))->robots($site));
         }

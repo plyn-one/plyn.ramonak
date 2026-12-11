@@ -33,6 +33,7 @@ final class Release
         private ?string $sitesDir = null,
         private ?int $siteKeep = null,
         private array $siteAssetRoots = [],
+        private ?\Closure $candidateCheck = null,
     ) {}
 
     /**
@@ -200,26 +201,7 @@ final class Release
 
     private function assetRoot(string $key): string
     {
-        $relative = $this->siteAssetRoots[$key] ?? null;
-        if (!is_string($relative) || !preg_match('~^assets(?:/[A-Za-z0-9][A-Za-z0-9_-]*)*$~D', $relative)) {
-            throw new OperationError('site_assets_unconfigured', 'No valid public code asset root configured for this site', 409);
-        }
-        foreach ($this->siteAssetRoots as $other => $path) {
-            if ($other !== $key && is_string($path) && ($path === $relative || str_starts_with($path, $relative . '/') || str_starts_with($relative, $path . '/'))) {
-                throw new OperationError('site_assets_unconfigured', 'Code asset roots must not overlap between sites', 409);
-            }
-        }
-        $root = realpath($this->documentRoot);
-        if ($root === false) {
-            throw new OperationError('site_assets_unconfigured', 'The document root is absent', 409);
-        }
-        foreach (explode('/', $relative) as $part) {
-            $root .= '/' . $part;
-            if (is_link($root) || !is_dir($root)) {
-                throw new OperationError('site_assets_unconfigured', 'The configured asset directory must exist and not contain symbolic links', 409);
-            }
-        }
-        return $root;
+        return PublicResources::diskRoot($this->documentRoot, $this->siteAssetRoots, $key);
     }
 
     private static function assetName(string $name): void
@@ -509,6 +491,7 @@ final class Release
             if (!is_dir($dir)) {
                 $this->build($commit, $dir, $from === null ? null : $this->base . '/releases/' . $from);
             }
+            if ($this->candidateCheck !== null) ($this->candidateCheck)($dir);
             if (($this->run)($dir, ['migrate']) !== 0) {
                 $this->log(['by' => $by, 'from' => $from, 'to' => $name, 'result' => 'migration_failed']);
                 throw new OperationError('release_migration', "The migrations of {$name} failed: current stays {$from}", 500);
@@ -542,6 +525,7 @@ final class Release
             if ($to === null || !is_dir($this->base . '/releases/' . $to)) {
                 throw new OperationError('release_no_previous', 'There is no previous release to go back to', 409);
             }
+            if ($this->candidateCheck !== null) ($this->candidateCheck)($this->base . '/releases/' . $to);
             $this->switchTo($to);
             ($this->run)($this->base . '/releases/' . $to, ['cache:purge']);
             $failing = ($this->probe)();

@@ -140,6 +140,34 @@ try {
                 },
             });
             break;
+        case 'resources:status':
+        case 'resources:adopt':
+        case 'resources:detach':
+        case 'resources:restore':
+        case 'resources:export':
+            $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('resources:<operation> <site> [json|-]');
+            $resources = new Ramonak\PublicResources($kernel->db, $config);
+            if ($args[0] === 'resources:status') {
+                $out($resources->status($site));
+                break;
+            }
+            $plan = json_decode(($args[2] ?? '') === '-' ? (string) stream_get_contents(STDIN, 262145) : ($args[2] ?? ''), true, 512, JSON_THROW_ON_ERROR);
+            $lockPath = $installation . '/var/release.lock';
+            if (is_link($lockPath) || !($lock = fopen($lockPath, 'c+')) || !flock($lock, LOCK_EX | LOCK_NB)) {
+                throw new Ramonak\OperationError('resource_busy', 'Another release or resource operation is running', 409);
+            }
+            try {
+                $out(match ($args[0]) {
+                    'resources:adopt' => $resources->adopt($site, $plan),
+                    'resources:detach' => $resources->detach($site, $plan),
+                    'resources:restore' => $resources->restore($site, $plan),
+                    'resources:export' => $resources->export($site, $plan, new Ramonak\Storage((string) $config->require('var_dir'), $installation)),
+                });
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+            }
+            break;
         case 'op':
             $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('op <site> <operation> [json]: no such site');
             $input = json_decode(($args[3] ?? '{}') === '-' ? (string) stream_get_contents(STDIN) : ($args[3] ?? '{}'), true, 512, JSON_THROW_ON_ERROR);
@@ -261,7 +289,13 @@ try {
                 keep: (int) $config->get('releases_keep', 5),
                 sitesDir: (string) $config->require('sites_dir'),
                 siteKeep: (int) $config->get('site_snapshots_keep', (int) $config->get('releases_keep', 5)),
-                siteAssetRoots: (array) $config->get('site_asset_roots', []));
+                siteAssetRoots: (array) $config->get('site_asset_roots', []),
+                candidateCheck: function (string $dir) use ($kernel, $config): void {
+                    if ((new Ramonak\PublicResources($kernel->db, $config))->needsEngine()
+                        && !is_file($dir . '/src/PublicResources.php')) {
+                        throw new Ramonak\OperationError('resource_engine_required', 'Restore detached public resources before switching to an engine without resource support', 409);
+                    }
+                });
             $out(match ($args[0]) {
                 'release' => $release->release($args[1] ?? throw new InvalidArgumentException('release <commit> [--by=name]'), $by),
                 'release:rollback' => $release->rollback($by),
@@ -283,7 +317,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot> | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site> | site:rollback-assets <site>\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot> | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | resources:status <site> | resources:adopt/detach/restore/export <site> <json|-> | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site> | site:rollback-assets <site>\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {
