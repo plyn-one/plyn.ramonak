@@ -1,7 +1,7 @@
 # Optional Prastora adapter for Ramonak (draft contract v1)
 
 Plyń Laba #1139. This document describes the opt-in Twig adapter
-provided by Ramonak. The shared boundaries are defined by Prastora's
+provided by Ramonak. The shared boundaries are defined by plyn.prastora
 `docs/site-contract.md` (Laba #1124). Existing sites need not opt in.
 
 ## Configuration in the site's own site.json

@@ -185,7 +185,7 @@ Every page, by default and without a module of its own:
   Indexing is switched on per site, by an administrator.
 
 A published page is written on its first request as a file under `public/_cache/<host><path>/index.html`, which the
-web server then sends by itself (`public/.htaccess`, written by `bin/ramonak htaccess`): measured on Apache with the
+web server then sends by itself (the `.htaccess` that `bin/ramonak htaccess` writes into the public folder of a release): measured on Apache with the
 example site, 0.38 ms at the median against 1.27 ms rendered by PHP. Each built page records what it was made from
 (an item, or a list of a kind); a publication, a move or a rollback removes exactly those pages, and the next request
 builds them again. A release starts with an empty cache. The same measurement on the hosting (A-Rozum/rudy, October 2026)
