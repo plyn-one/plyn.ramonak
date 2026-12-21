@@ -55,7 +55,7 @@ final class Bridge
             return Response::json(['error' => 'nonce_reused'], 401);
         }
         $actor = json_decode((string) base64_decode(strtr($actorHeader, '-_', '+/'), true), true);
-        if (!is_array($actor) || !is_string($actor['member'] ?? null) || !isset(Actor::LEVELS[$actor['level'] ?? ''])) {
+        if (!is_array($actor) || !is_string($actor['member'] ?? null) || !Actor::known((string) ($actor['level'] ?? ''))) {
             return Response::json(['error' => 'actor_invalid'], 400);
         }
         $call = json_decode($request->body, true);

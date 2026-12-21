@@ -17,6 +17,12 @@ final class Actor
         $this->level = self::BEFORE[$level] ?? $level;
     }
 
+    /** Whether a level is one of the levels, by its name or by the name a Klučnik sent before. */
+    public static function known(string $level): bool
+    {
+        return isset(self::LEVELS[self::BEFORE[$level] ?? $level]);
+    }
+
     public function rank(): int
     {
         return self::LEVELS[$this->level] ?? 0;
