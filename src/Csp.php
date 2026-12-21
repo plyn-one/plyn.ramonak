@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Ramonak;
 
 /**
- * The Content-Security-Policy of the sites (plyn-one/plyn.laba#1487): which scripts and styles a browser runs on a page.
+ * The Content-Security-Policy of the sites: which scripts and styles a browser runs on a page.
  *
  * Two parts. A header the same for every page of a site, sent by the web server for built pages (Htaccess) and by PHP
  * for the rest (Kernel): scripts only from the site's own files and the engine's own inline script (the colour scheme
