@@ -1,4 +1,4 @@
-// The place's own tests, which the test account runs on every push (node samapravierka.ts): composer install, then
+// The place's own tests, which the test account runs on every push (node place.test.ts): composer install, then
 // phpunit. Where no PHP 8.2 or later with pdo_sqlite and mbstring is on the PATH (the build environment has none), a
 // static PHP and Composer of pinned versions are fetched into the temporary folder, each held to its SHA-256.
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ const PHP = { url: "https://dl.static-php.dev/static-php-cli/common/php-8.4.23-c
               sha256: "1aeed5bc7967977ca5b1da7163acd91bf9ba3ac56037045d4e91ee2ff2712bb7" };
 const COMPOSER = { url: "https://getcomposer.org/download/2.11.2/composer.phar",
                    sha256: "dd158c0afd41d15fac89e1b4e47b5d42911fe316c3687cd5edac98319b25d028" };
-const DIR = join(tmpdir(), "ramonak-samapravierka");
+const DIR = join(tmpdir(), "ramonak-place-test");
 
 const run = (cmd: string, args: string[], quiet = false) =>
   spawnSync(cmd, args, { stdio: quiet ? "pipe" : "inherit", encoding: "utf8" });
