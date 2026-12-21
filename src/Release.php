@@ -625,7 +625,7 @@ final class Release
     private function switchTo(string $name): void
     {
         $link = $this->base . '/current.new-' . bin2hex(random_bytes(4));
-        symlink('releases/' . $name, $link);
+        Process::symlink('releases/' . $name, $link);
         rename($link, $this->base . '/current');
     }
 

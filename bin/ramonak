@@ -44,6 +44,7 @@ use Ramonak\Config;
 use Ramonak\Htaccess;
 use Ramonak\Kernel;
 use Ramonak\Operation\Actor;
+use Ramonak\Process;
 use Ramonak\Release;
 
 // the configuration of the installation: beside releases/ when this is a release (PHP sees current/ as the release it
@@ -261,7 +262,10 @@ try {
             $release = new Release($base, (string) $config->get('public_dir', dirname((string) $config->require('cache_dir'))),
                 fetch: function (string $commit, string $into): void {
                     $url = 'https://codeload.github.com/plyn-one/plyn.ramonak/tar.gz/' . $commit;
-                    exec('bash -o pipefail -c ' . escapeshellarg('curl -sfL ' . escapeshellarg($url) . ' | tar xz -C ' . escapeshellarg($into) . ' --strip-components=1'), $o, $code);
+                    $archive = $into . '.tar.gz';
+                    $code = Process::run(['curl', '-sfL', '-o', $archive, $url])['code'];
+                    $code = $code ?: Process::run(['tar', 'xzf', $archive, '-C', $into, '--strip-components=1'])['code'];
+                    @unlink($archive);
                     if ($code !== 0) {
                         throw new Ramonak\OperationError('release_fetch', "Could not fetch {$commit} of plyn-one/plyn.ramonak", 502);
                     }
@@ -269,23 +273,21 @@ try {
                 vendor: function (string $release, ?string $from): void {
                     // the running release's vendor/ when the dependencies are the same, else installed afresh
                     if ($from !== null && is_dir($from . '/vendor') && @file_get_contents($from . '/composer.lock') === @file_get_contents($release . '/composer.lock')) {
-                        exec('cp -a ' . escapeshellarg($from . '/vendor') . ' ' . escapeshellarg($release . '/vendor'), $o, $code);
+                        $code = Process::run(['cp', '-a', $from . '/vendor', $release . '/vendor'])['code'];
                     } else {
-                        exec('composer install --no-dev --no-interaction --no-progress --quiet -d ' . escapeshellarg($release), $o, $code);
+                        $code = Process::run(['composer', 'install', '--no-dev', '--no-interaction', '--no-progress', '--quiet', '-d', $release])['code'];
                     }
                     if ($code !== 0) {
                         throw new Ramonak\OperationError('release_vendor', 'Could not give the release its vendor/', 500);
                     }
                 },
                 run: function (string $release, array $args) use ($configFile): int {
-                    exec('RAMONAK_CONFIG=' . escapeshellarg($configFile) . ' ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($release . '/bin/ramonak') . ' '
-                        . implode(' ', array_map('escapeshellarg', $args)) . ' >/dev/null 2>&1', $o, $code);
-                    return $code;
+                    return Process::run([PHP_BINARY, $release . '/bin/ramonak', ...$args], ['RAMONAK_CONFIG' => $configFile])['code'];
                 },
                 probe: function () use ($kernel): array {
                     $failing = [];
                     foreach (array_column($kernel->db->all("SELECT domain FROM site_domain WHERE role = 'primary' ORDER BY domain"), 'domain') as $domain) {
-                        $code = trim((string) shell_exec('curl -s -o /dev/null -L --max-redirs 3 --max-time 30 -w %{http_code} ' . escapeshellarg('https://' . $domain . '/')));
+                        $code = trim(Process::run(['curl', '-s', '-o', '/dev/null', '-L', '--max-redirs', '3', '--max-time', '30', '-w', '%{http_code}', 'https://' . $domain . '/'])['out']);
                         if ($code !== '200') {
                             $failing[$domain] = $code;
                         }
