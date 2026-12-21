@@ -7,20 +7,14 @@ namespace Ramonak\Operation;
 final class Actor
 {
     public const LEVELS = ['staff' => 1, 'trusted' => 2, 'administrator' => 3];
-    /** The names a Klučnik sent before; read until every Klučnik sends the names above. */
-    private const BEFORE = ['supracoŭnik' => 'staff', 'davierany' => 'trusted', 'administratar' => 'administrator'];
-
-    public readonly string $level;
-
-    public function __construct(public readonly string $member, string $level, public readonly ?string $agent = null)
+    public function __construct(public readonly string $member, public readonly string $level, public readonly ?string $agent = null)
     {
-        $this->level = self::BEFORE[$level] ?? $level;
     }
 
-    /** Whether a level is one of the levels, by its name or by the name a Klučnik sent before. */
+    /** Whether a level is one of the levels. */
     public static function known(string $level): bool
     {
-        return isset(self::LEVELS[self::BEFORE[$level] ?? $level]);
+        return isset(self::LEVELS[$level]);
     }
 
     public function rank(): int

@@ -680,8 +680,6 @@ final class KernelTest extends TestCase
         $this->assertSame(200, $call(['operation' => 'site.status'], $admin, nonce: $nonce)->status);
         $this->assertSame('nonce_reused', json_decode($call(['operation' => 'site.status'], $admin, nonce: $nonce)->body, true)['error']);
         $denied = $call(['operation' => 'cache.purge'], ['member' => 'm-2', 'level' => 'staff']);
-        $before = $call(['operation' => 'cache.purge'], ['member' => 'm-1', 'level' => 'administratar', 'agent' => 'claude']);
-        $this->assertSame(200, $before->status, 'a level by the name a Klučnik sent before is still taken');
         $this->assertSame([403, 'operation_forbidden'], [$denied->status, json_decode($denied->body, true)['error']]);
     }
 
