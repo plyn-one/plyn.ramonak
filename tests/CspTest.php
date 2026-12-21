@@ -132,8 +132,8 @@ final class CspTest extends TestCase
             $k->migrate();
             $site = $k->sites->sync('example');
             $k->templates->check();
-            $k->operations->run($site, new Actor('m-1', 'davierany', 'claude'), 'content.create', ['item' => 'home', 'kind' => 'home', 'lang' => 'ru', 'path' => '/']);
-            $k->operations->run($site, new Actor('m-1', 'davierany', 'claude'), 'content.save', ['item' => 'home', 'lang' => 'ru', 'publish' => true,
+            $k->operations->run($site, new Actor('m-1', 'trusted', 'claude'), 'content.create', ['item' => 'home', 'kind' => 'home', 'lang' => 'ru', 'path' => '/']);
+            $k->operations->run($site, new Actor('m-1', 'trusted', 'claude'), 'content.save', ['item' => 'home', 'lang' => 'ru', 'publish' => true,
                 'fields' => ['title' => 'Бюро', 'body' => '<p>Текст</p><style data-ramonak-subset>.evil{}</style>']]);
             $page = $k->handle(new Request('GET', 'example.test', '/', ''));
             $this->assertSame($k->csp->policy($site), $page->headers['Content-Security-Policy']);

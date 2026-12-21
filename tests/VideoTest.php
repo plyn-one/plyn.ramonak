@@ -67,7 +67,7 @@ final class VideoTest extends TestCase
 
     private function op(string $name, array $input): array
     {
-        return $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), $name, $input);
+        return $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), $name, $input);
     }
 
     public function testAVideoIsACoverAndALinkUntilPlayIsPressed(): void

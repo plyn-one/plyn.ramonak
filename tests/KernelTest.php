@@ -32,7 +32,7 @@ final class KernelTest extends TestCase
         $this->k = $this->kernel(experimental: false);
         $this->k->migrate();
         $this->site = $this->k->sites->sync('example');
-        $this->agent = new Actor('m-1', 'davierany', 'claude');
+        $this->agent = new Actor('m-1', 'trusted', 'claude');
     }
 
     protected function tearDown(): void
@@ -163,7 +163,7 @@ final class KernelTest extends TestCase
         self::assertSame(0, (int) $this->k->db->value('SELECT COUNT(*) FROM route WHERE item_id = ?', [$item['id']]));
         self::assertStringNotContainsString('shared-block', $this->get('/en/fragment-test')->body);
         foreach (['reviewer-a', 'reviewer-b'] as $reviewer) {
-            $this->op('review.add', ['item' => 'footer', 'lang' => 'en', 'verdict' => 'ok_for_now'], new Actor('m-3', 'supracoŭnik', $reviewer));
+            $this->op('review.add', ['item' => 'footer', 'lang' => 'en', 'verdict' => 'ok_for_now'], new Actor('m-3', 'staff', $reviewer));
         }
         self::assertStringContainsString('[en] <p>Shared text</p>', $this->get('/en/fragment-test')->body);
         self::assertStringNotContainsString('/en/footer', $this->get('/sitemap.xml')->body);
@@ -416,11 +416,11 @@ final class KernelTest extends TestCase
         $this->assertStringNotContainsString('/en/services/asylum', $this->get('/sitemap.xml')->body);
         // two distinct reviewers open it (machine_reviews: 2); one is not enough
         foreach (['be', 'en'] as $lang) {
-            $this->op('review.add', ['item' => 'asylum', 'lang' => $lang, 'verdict' => 'ok_for_now'], new Actor('m-3', 'supracoŭnik', 'reviewer-a'));
+            $this->op('review.add', ['item' => 'asylum', 'lang' => $lang, 'verdict' => 'ok_for_now'], new Actor('m-3', 'staff', 'reviewer-a'));
         }
         $this->assertStringContainsString('noindex', $this->get('/en/services/asylum')->body);
         foreach (['be', 'en'] as $lang) {
-            $this->op('review.add', ['item' => 'asylum', 'lang' => $lang, 'verdict' => 'ok_for_now'], new Actor('m-3', 'supracoŭnik', 'reviewer-b'));
+            $this->op('review.add', ['item' => 'asylum', 'lang' => $lang, 'verdict' => 'ok_for_now'], new Actor('m-3', 'staff', 'reviewer-b'));
         }
         $en = $this->get('/en/services/asylum');
         $this->assertStringNotContainsString('noindex', $en->body);
@@ -482,10 +482,10 @@ final class KernelTest extends TestCase
         $this->page('asylum', 'page', '/services/asylum', ['title' => 'Убежище']);
         $this->k->queue->run($this->k->jobHandlers());
         foreach (['a', 'b'] as $r) {
-            $this->op('review.add', ['item' => 'asylum', 'lang' => 'en', 'verdict' => 'ok_for_now'], new Actor('m-3', 'supracoŭnik', $r));
+            $this->op('review.add', ['item' => 'asylum', 'lang' => 'en', 'verdict' => 'ok_for_now'], new Actor('m-3', 'staff', $r));
         }
         $this->assertStringNotContainsString('noindex', $this->get('/en/services/asylum')->body);
-        $this->op('review.add', ['item' => 'asylum', 'lang' => 'en', 'verdict' => 'needs_work', 'note' => 'term'], new Actor('m-3', 'supracoŭnik', 'c'));
+        $this->op('review.add', ['item' => 'asylum', 'lang' => 'en', 'verdict' => 'needs_work', 'note' => 'term'], new Actor('m-3', 'staff', 'c'));
         $this->assertStringContainsString('noindex', $this->get('/en/services/asylum')->body);
     }
 
@@ -631,7 +631,7 @@ final class KernelTest extends TestCase
 
     public function testLevelsAndFieldsAreChecked(): void
     {
-        $staff = new Actor('m-2', 'supracoŭnik');
+        $staff = new Actor('m-2', 'staff');
         $this->page('about', 'page', '/about-us', ['title' => 'О нас'], publish: false);
         $this->op('content.save', ['item' => 'about', 'lang' => 'ru', 'fields' => ['title' => 'Черновик']], $staff);
         try {
@@ -670,7 +670,7 @@ final class KernelTest extends TestCase
             return $this->k->handle(new Request('POST', 'example.test', '/_ramonak/api', '', ['x-ramonak-time' => (string) $time,
                 'x-ramonak-nonce' => $nonce, 'x-ramonak-actor' => $actorHeader, 'x-ramonak-signature' => $sig], $json));
         };
-        $admin = ['member' => 'm-1', 'level' => 'administratar', 'agent' => 'claude'];
+        $admin = ['member' => 'm-1', 'level' => 'administrator', 'agent' => 'claude'];
         $ok = $call(['operation' => 'site.status', 'input' => []], $admin);
         $this->assertSame(200, $ok->status, $ok->body);
         $this->assertSame('example', json_decode($ok->body, true)['result']['site']);
@@ -679,7 +679,7 @@ final class KernelTest extends TestCase
         $nonce = bin2hex(random_bytes(12));
         $this->assertSame(200, $call(['operation' => 'site.status'], $admin, nonce: $nonce)->status);
         $this->assertSame('nonce_reused', json_decode($call(['operation' => 'site.status'], $admin, nonce: $nonce)->body, true)['error']);
-        $denied = $call(['operation' => 'cache.purge'], ['member' => 'm-2', 'level' => 'supracoŭnik']);
+        $denied = $call(['operation' => 'cache.purge'], ['member' => 'm-2', 'level' => 'staff']);
         $this->assertSame([403, 'operation_forbidden'], [$denied->status, json_decode($denied->body, true)['error']]);
     }
 

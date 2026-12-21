@@ -144,9 +144,9 @@ and maps the level to its permissions:
 
 | level in Klučnik | may |
 |---|---|
-| administratar | everything, releases included |
-| davierany | content, publication, rollback, routes, redirects, media, reviews |
-| supracoŭnik | read, save drafts, add reviews |
+| administrator | everything, releases included |
+| trusted | content, publication, rollback, routes, redirects, media, reviews |
+| staff | read, save drafts, add reviews |
 
 An agent checks its work and publishes; a person reviews whenever they like, through their agent or later in an
 administration interface built on the same operations. No acceptance is final: a reviewed publication can be replaced

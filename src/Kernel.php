@@ -213,14 +213,14 @@ final class Kernel
             'translate' => new Translate($this->db, $this->sites, $this->content, $this->publication, $this->routes, $this->cache, $this->translator),
             'publish' => function (array $job): string {
                 $site = $this->sites->byKey((string) $job['site']) ?? throw new \RuntimeException('no site ' . $job['site']);
-                $done = $this->operations->run($site, new Operation\Actor((string) $job['by'], 'davierany', isset($job['agent']) ? (string) $job['agent'] . '/scheduled' : 'scheduled'),
+                $done = $this->operations->run($site, new Operation\Actor((string) $job['by'], 'trusted', isset($job['agent']) ? (string) $job['agent'] . '/scheduled' : 'scheduled'),
                     'publication.publish', ['item' => $job['item'], 'lang' => $job['lang'], 'version' => $job['version']]);
                 return 'published as publication ' . $done['publication'];
             },
             'form.notify' => new Notify($this->db, $this->sites, \Closure::fromCallable([$this, 'mailerFor'])),
             'video.cover' => fn (array $job): string => $this->videos->cover($job, function (int $siteId, string $bytes, string $alt): string {
                 $site = $this->sites->byId($siteId);
-                $added = $this->operations->run($site, new Operation\Actor('job', 'administratar'), 'media.add',
+                $added = $this->operations->run($site, new Operation\Actor('job', 'administrator'), 'media.add',
                     ['data_base64' => base64_encode($bytes)] + ($alt !== '' ? ['alt' => array_fill_keys(array_keys($site->languages), $alt)] : []));
                 $this->cache->purgeSite($siteId); // the pages that show the video get its cover
                 return (string) $added['path'];

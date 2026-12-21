@@ -34,7 +34,7 @@ final class SearchTest extends TestCase
             'template_auto_reload' => true]));
         $this->k->migrate();
         $this->site = $this->k->sites->sync('example');
-        $this->agent = new Actor('m-1', 'davierany', 'claude');
+        $this->agent = new Actor('m-1', 'trusted', 'claude');
     }
 
     protected function tearDown(): void

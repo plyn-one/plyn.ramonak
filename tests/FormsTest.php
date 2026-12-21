@@ -63,7 +63,7 @@ final class FormsTest extends TestCase
 
     private function entries(): array
     {
-        return $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.list', [])['entries'];
+        return $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.list', [])['entries'];
     }
 
     public function testAnEntryIsKeptAndMailedInTheVisitorsLanguage(): void
@@ -95,7 +95,7 @@ final class FormsTest extends TestCase
 
     public function testPrastoraContactFormSubmitsToRamonakWithoutParallelProcessing(): void
     {
-        $actor = new Actor('m-1', 'davierany', 'claude');
+        $actor = new Actor('m-1', 'trusted', 'claude');
         $this->k->operations->run($this->site, $actor, 'content.create',
             ['item' => 'adapter-demo', 'kind' => 'prastora_demo', 'lang' => 'ru', 'path' => '/adapter-demo']);
         $this->k->operations->run($this->site, $actor, 'content.save',
@@ -172,7 +172,7 @@ final class FormsTest extends TestCase
     public function testEntriesAreReadAndDeletedOnlyByTrustedStaff(): void
     {
         $this->post($this->valid());
-        $staff = new Actor('m-2', 'supracoŭnik', 'claude');
+        $staff = new Actor('m-2', 'staff', 'claude');
         try {
             $this->k->operations->run($this->site, $staff, 'form.list', []);
             $this->fail('staff read form entries');
@@ -180,7 +180,7 @@ final class FormsTest extends TestCase
             $this->assertSame('operation_forbidden', $e->error);
         }
         $id = (int) $this->entries()[0]['id'];
-        $done = $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.delete', ['entries' => [$id]]);
+        $done = $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.delete', ['entries' => [$id]]);
         $this->assertSame(1, $done['deleted']);
         $this->assertSame([], $this->entries());
     }
@@ -214,7 +214,7 @@ final class FormsTest extends TestCase
         }
         $this->k->queue->run($this->k->jobHandlers());
         $this->assertSame([], $this->sent, 'nothing held is mailed');
-        $this->assertCount(6, $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.list', ['held' => true])['entries']);
+        $this->assertCount(6, $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.list', ['held' => true])['entries']);
 
         $this->post($this->valid(), client: '198.51.100.1');
         $this->k->queue->run($this->k->jobHandlers());
@@ -222,17 +222,17 @@ final class FormsTest extends TestCase
         $this->assertNull($this->entries()[0]['held']);
 
         $fast = (int) $this->entries()[3]['id'];
-        $done = $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.release', ['entries' => [$fast, 999]]);
+        $done = $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.release', ['entries' => [$fast, 999]]);
         $this->assertSame([$fast], $done['released']);
         $this->k->queue->run($this->k->jobHandlers());
         $this->assertCount(2, $this->sent, 'released, it is mailed as any other');
 
         $mailed = (int) $this->entries()[0]['id'];
         $links = (int) $this->entries()[1]['id'];
-        $done = $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.discard', ['entries' => [$links, $mailed, $fast]]);
+        $done = $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.discard', ['entries' => [$links, $mailed, $fast]]);
         $this->assertSame([$links], $done['discarded'], 'only what is held: neither a mailed entry nor a released one');
         $this->assertCount(6, $this->entries());
-        $this->assertCount(4, $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.list', ['held' => true])['entries']);
+        $this->assertCount(4, $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.list', ['held' => true])['entries']);
     }
 
     public function testAPageWithAFormAsksForItsTicketAsItOpens(): void
@@ -244,7 +244,7 @@ final class FormsTest extends TestCase
         $this->assertSame(200, $script->status);
         $this->assertStringContainsString("'?ticket'", $script->body);
         $this->assertDoesNotMatchRegularExpression('/innerHTML|insertAdjacentHTML|document\.write|eval\(/', $script->body, 'it runs under Trusted Types');
-        $actor = new Actor('m-1', 'davierany', 'claude');
+        $actor = new Actor('m-1', 'trusted', 'claude');
         $this->k->operations->run($this->site, $actor, 'content.create', ['item' => 'adapter-demo', 'kind' => 'prastora_demo', 'lang' => 'ru', 'path' => '/adapter-demo']);
         $this->k->operations->run($this->site, $actor, 'content.save', ['item' => 'adapter-demo', 'lang' => 'ru', 'fields' => ['title' => 'Adapter', 'description' => 'Contact form'], 'publish' => true]);
         $page = $this->k->handle(new Request('GET', 'example.test', '/adapter-demo', ''))->body;

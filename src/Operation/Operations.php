@@ -20,42 +20,42 @@ final class Operations
 {
     /** name => [level, method, changes] */
     public const TABLE = [
-        'site.status' => ['supracoŭnik', 'siteStatus', false],
-        'content.list' => ['supracoŭnik', 'contentList', false],
-        'content.read' => ['supracoŭnik', 'contentRead', false],
-        'content.create' => ['davierany', 'contentCreate', true],
-        'content.save' => ['supracoŭnik', 'contentSave', true],
-        'content.delete' => ['davierany', 'contentDelete', true],
-        'publication.publish' => ['davierany', 'publish', true],
-        'publication.rollback' => ['davierany', 'rollback', true],
-        'publication.unpublish' => ['davierany', 'unpublish', true],
-        'publication.schedule' => ['davierany', 'schedule', true],
-        'publication.unschedule' => ['davierany', 'unschedule', true],
-        'review.add' => ['supracoŭnik', 'reviewAdd', true],
-        'route.set' => ['davierany', 'routeSet', true],
-        'route.list' => ['supracoŭnik', 'routeList', false],
-        'redirect.set' => ['davierany', 'redirectSet', true],
-        'redirect.import' => ['davierany', 'redirectImport', true],
-        'redirect.delete' => ['davierany', 'redirectDelete', true],
-        'translation.request' => ['davierany', 'translationRequest', true],
-        'cache.purge' => ['davierany', 'cachePurge', true],
-        'job.list' => ['davierany', 'jobList', false],
-        'job.cancel' => ['davierany', 'jobCancel', true],
-        'event.list' => ['davierany', 'eventList', false],
-        'form.list' => ['davierany', 'formList', false],
-        'form.delete' => ['davierany', 'formDelete', true],
-        'form.release' => ['davierany', 'formRelease', true],
-        'form.discard' => ['davierany', 'formDiscard', true],
-        'content.import' => ['davierany', 'contentImport', true],
-        'media.add' => ['davierany', 'mediaAdd', true],
-        'seo.audit' => ['supracoŭnik', 'seoAudit', false],
-        'stats.summary' => ['supracoŭnik', 'statsSummary', false],
-        'stats.breakdown' => ['supracoŭnik', 'statsBreakdown', false],
-        'stats.visits' => ['supracoŭnik', 'statsVisits', false],
-        'stats.phrases' => ['supracoŭnik', 'statsPhrases', false],
-        'stats.phrases_put' => ['administratar', 'statsPhrasesPut', true],
-        'vynik.sessions' => ['administratar', 'vynikSessions', false],
-        'vynik.revoke' => ['administratar', 'vynikRevoke', true],
+        'site.status' => ['staff', 'siteStatus', false],
+        'content.list' => ['staff', 'contentList', false],
+        'content.read' => ['staff', 'contentRead', false],
+        'content.create' => ['trusted', 'contentCreate', true],
+        'content.save' => ['staff', 'contentSave', true],
+        'content.delete' => ['trusted', 'contentDelete', true],
+        'publication.publish' => ['trusted', 'publish', true],
+        'publication.rollback' => ['trusted', 'rollback', true],
+        'publication.unpublish' => ['trusted', 'unpublish', true],
+        'publication.schedule' => ['trusted', 'schedule', true],
+        'publication.unschedule' => ['trusted', 'unschedule', true],
+        'review.add' => ['staff', 'reviewAdd', true],
+        'route.set' => ['trusted', 'routeSet', true],
+        'route.list' => ['staff', 'routeList', false],
+        'redirect.set' => ['trusted', 'redirectSet', true],
+        'redirect.import' => ['trusted', 'redirectImport', true],
+        'redirect.delete' => ['trusted', 'redirectDelete', true],
+        'translation.request' => ['trusted', 'translationRequest', true],
+        'cache.purge' => ['trusted', 'cachePurge', true],
+        'job.list' => ['trusted', 'jobList', false],
+        'job.cancel' => ['trusted', 'jobCancel', true],
+        'event.list' => ['trusted', 'eventList', false],
+        'form.list' => ['trusted', 'formList', false],
+        'form.delete' => ['trusted', 'formDelete', true],
+        'form.release' => ['trusted', 'formRelease', true],
+        'form.discard' => ['trusted', 'formDiscard', true],
+        'content.import' => ['trusted', 'contentImport', true],
+        'media.add' => ['trusted', 'mediaAdd', true],
+        'seo.audit' => ['staff', 'seoAudit', false],
+        'stats.summary' => ['staff', 'statsSummary', false],
+        'stats.breakdown' => ['staff', 'statsBreakdown', false],
+        'stats.visits' => ['staff', 'statsVisits', false],
+        'stats.phrases' => ['staff', 'statsPhrases', false],
+        'stats.phrases_put' => ['administrator', 'statsPhrasesPut', true],
+        'vynik.sessions' => ['administrator', 'vynikSessions', false],
+        'vynik.revoke' => ['administrator', 'vynikRevoke', true],
     ];
 
     /** the statistics, which forms released, discarded or deleted change */
@@ -204,8 +204,8 @@ final class Operations
         $version = $this->content->save($site, (int) $item['id'], $lang, $fields, $origin, $actor->label());
         $result = ['item' => $item['item_key'], 'lang' => $lang, 'version' => $version, 'origin' => $origin, 'updated' => $dated];
         if (!empty($input['publish'])) {
-            if ($actor->rank() < Actor::LEVELS['davierany']) {
-                throw new OperationError('operation_forbidden', 'Publishing needs the level davierany', 403);
+            if ($actor->rank() < Actor::LEVELS['trusted']) {
+                throw new OperationError('operation_forbidden', 'Publishing needs the level trusted', 403);
             }
             $result['publication'] = $this->publishVersion($site, $actor, $item, $lang, $version);
         }

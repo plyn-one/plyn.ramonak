@@ -53,8 +53,8 @@ final class IconsTest extends TestCase
         $site = $this->k->sites->byKey('example');
         $version = Icons::version($site);
         $this->assertMatchesRegularExpression('/^[0-9a-f]{10}$/', (string) $version);
-        $this->k->operations->run($site, new Actor('m-1', 'davierany', 'claude'), 'content.create', ['item' => 'home', 'kind' => 'home', 'lang' => 'ru', 'path' => '/']);
-        $this->k->operations->run($site, new Actor('m-1', 'davierany', 'claude'), 'content.save', ['item' => 'home', 'lang' => 'ru', 'publish' => true, 'fields' => ['title' => 'Бюро']]);
+        $this->k->operations->run($site, new Actor('m-1', 'trusted', 'claude'), 'content.create', ['item' => 'home', 'kind' => 'home', 'lang' => 'ru', 'path' => '/']);
+        $this->k->operations->run($site, new Actor('m-1', 'trusted', 'claude'), 'content.save', ['item' => 'home', 'lang' => 'ru', 'publish' => true, 'fields' => ['title' => 'Бюро']]);
         $page = $this->get('/')->body;
         foreach (["/favicon.ico?v={$version}", "/icon.svg?v={$version}", "/apple-touch-icon.png?v={$version}", "/manifest.webmanifest?v={$version}"] as $link) {
             $this->assertStringContainsString('href="' . $link . '"', $page);

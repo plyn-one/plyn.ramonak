@@ -149,7 +149,7 @@ final class VynikTest extends TestCase
     public function testKlucnikEndsSessionsByRevokingOrNoLongerAllowing(): void
     {
         $cookie = ['cookie' => $this->enter()];
-        $admin = new Actor('klucnik', 'administratar', 'klucnik');
+        $admin = new Actor('klucnik', 'administrator', 'klucnik');
         $this->assertSame('m-7', $this->k->operations->run($this->site, $admin, 'vynik.sessions', [])['sessions'][0]['member']);
         $this->assertSame(1, $this->k->operations->run($this->site, $admin, 'vynik.revoke', ['member' => 'm-7'])['revoked']);
         $this->assertStringContainsString('Войти через Ключницу', $this->get('/', '', $cookie)->body);
@@ -173,7 +173,7 @@ final class VynikTest extends TestCase
 
     public function testARedirectKeepsTheQueryOfTheRequest(): void
     {
-        $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'redirect.set', ['path' => '/old', 'target' => '/en']);
+        $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'redirect.set', ['path' => '/old', 'target' => '/en']);
         $r = $this->get('/old', 'utm_source=newsletter', [], 'GET', 'example.test');
         $this->assertSame('https://example.test/en?utm_source=newsletter', $r->headers['Location']);
     }

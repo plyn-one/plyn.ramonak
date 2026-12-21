@@ -45,7 +45,7 @@ final class StatsTest extends TestCase
         $this->k->mailer = new class extends Mailer {
             public function send(array $to, string $subject, string $body, ?string $replyTo = null): void {}
         };
-        $this->reader = new Actor('m-1', 'supracoŭnik', 'claude');
+        $this->reader = new Actor('m-1', 'staff', 'claude');
         // yesterday at ten: every request of a test on one day, whatever the hour it runs
         $this->t0 = (new \DateTimeImmutable('yesterday 10:00', new \DateTimeZone('Europe/Warsaw')))->getTimestamp();
     }
@@ -136,12 +136,12 @@ final class StatsTest extends TestCase
         $this->assertEqualsWithDelta(2 / 3, $summary['total']['bounce_rate'], 0.001);
 
         // a held form released: a lead of its visit, on its day
-        $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.release', ['entries' => [$held]]);
+        $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.release', ['entries' => [$held]]);
         $this->assertSame(2, $this->op('stats.summary', ['from' => $day, 'to' => $day])['total']['leads']);
         $leads = $this->op('stats.breakdown', ['dimension' => 'lead', 'from' => $day, 'to' => $day])['rows'];
         $this->assertSame([['/en/contacts', 2]], array_map(fn ($r) => [$r['value'], $r['leads']], $leads));
         // an entry deleted for good: its lead stays counted
-        $this->k->operations->run($this->site, new Actor('m-1', 'davierany', 'claude'), 'form.delete', ['entries' => [$lead]]);
+        $this->k->operations->run($this->site, new Actor('m-1', 'trusted', 'claude'), 'form.delete', ['entries' => [$lead]]);
         $this->assertSame(2, $this->op('stats.summary', ['from' => $day, 'to' => $day])['total']['leads']);
 
         $pages = $this->op('stats.breakdown', ['dimension' => 'page', 'from' => $day, 'to' => $day])['rows'];
@@ -156,7 +156,7 @@ final class StatsTest extends TestCase
     public function testAddressesThatAnswerNothingToSearchRobotsOrLinksAreListedByTheAudit(): void
     {
         $t = $this->t0;
-        $editor = new Actor('m-2', 'davierany', 'claude');
+        $editor = new Actor('m-2', 'trusted', 'claude');
         $this->k->operations->run($this->site, $editor, 'redirect.set', ['path' => '/old/page', 'target' => '/en']);
         $this->write(
             // a feed the old site had, asked by a search robot twice; a page another site links to
@@ -264,7 +264,7 @@ final class StatsTest extends TestCase
 
     public function testSearchPhrasesComeFromTheEnginesAndReplaceTheirDays(): void
     {
-        $admin = new Actor('klucnik', 'administratar', 'klucnik');
+        $admin = new Actor('klucnik', 'administrator', 'klucnik');
         $put = fn (string $engine, array $rows, ?Actor $as = null) => $this->k->operations->run($this->site, $as ?? $admin, 'stats.phrases_put',
             ['engine' => $engine, 'from' => '2026-12-01', 'to' => '2026-12-03', 'rows' => $rows]);
         $put('google', [
@@ -285,7 +285,7 @@ final class StatsTest extends TestCase
         $rows = $this->op('stats.phrases', ['from' => '2026-12-01', 'to' => '2026-12-31'])['rows'];
         $this->assertSame([['адвокат интерпол', 60], ['экстрадиция', 5]], array_map(fn ($r) => [$r['value'], $r['impressions']], $rows));
         $this->expectException(OperationError::class);
-        $put('google', [], new Actor('m-1', 'davierany', 'claude'));
+        $put('google', [], new Actor('m-1', 'trusted', 'claude'));
     }
 
     public function testReportsCheckTheirInput(): void

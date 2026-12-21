@@ -171,7 +171,7 @@ try {
         case 'op':
             $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('op <site> <operation> [json]: no such site');
             $input = json_decode(($args[3] ?? '{}') === '-' ? (string) stream_get_contents(STDIN) : ($args[3] ?? '{}'), true, 512, JSON_THROW_ON_ERROR);
-            $out($kernel->operations->run($site, new Actor('cli', 'administratar'), $args[2] ?? '', $input));
+            $out($kernel->operations->run($site, new Actor('cli', 'administrator'), $args[2] ?? '', $input));
             break;
         case 'media:add':
             $site = $kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('media:add <site> <file>... [--alt=json]');
@@ -183,7 +183,7 @@ try {
             $added = [];
             foreach ($files as $f) {
                 $data = is_file($f) ? file_get_contents($f) : throw new InvalidArgumentException("media:add: no file {$f}");
-                $added[basename($f)] = $kernel->operations->run($site, new Actor('cli', 'administratar'), 'media.add',
+                $added[basename($f)] = $kernel->operations->run($site, new Actor('cli', 'administrator'), 'media.add',
                     ['data_base64' => base64_encode((string) $data)] + ($alt ? ['alt' => $alt] : []));
             }
             $out($added);

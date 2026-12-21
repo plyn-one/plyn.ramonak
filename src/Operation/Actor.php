@@ -6,9 +6,16 @@ namespace Ramonak\Operation;
 /** Who asks for an operation, as the frame's Klučnik vouches for them: a member, their level, the agent acting. */
 final class Actor
 {
-    public const LEVELS = ['supracoŭnik' => 1, 'davierany' => 2, 'administratar' => 3];
+    public const LEVELS = ['staff' => 1, 'trusted' => 2, 'administrator' => 3];
+    /** The names a Klučnik sent before; read until every Klučnik sends the names above. */
+    private const BEFORE = ['supracoŭnik' => 'staff', 'davierany' => 'trusted', 'administratar' => 'administrator'];
 
-    public function __construct(public readonly string $member, public readonly string $level, public readonly ?string $agent = null) {}
+    public readonly string $level;
+
+    public function __construct(public readonly string $member, string $level, public readonly ?string $agent = null)
+    {
+        $this->level = self::BEFORE[$level] ?? $level;
+    }
 
     public function rank(): int
     {

@@ -69,7 +69,7 @@ final class SvgTest extends TestCase
                 'cache_dir' => $dir . '/public/_cache', 'media_dir' => $dir . '/public/media', 'experimental' => false]));
             $k->migrate();
             $site = $k->sites->sync('example');
-            $actor = new Actor('m-1', 'davierany', 'test');
+            $actor = new Actor('m-1', 'trusted', 'test');
             $op = fn ($name, $input) => $k->operations->run($site, $actor, $name, $input);
             $a = $op('media.add', ['data_base64' => base64_encode(self::ART), 'alt' => ['ru' => 'Vector']]);
             self::assertSame(['image/svg+xml', 120, 60], [$a['mime'], $a['width'], $a['height']]);
