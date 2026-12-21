@@ -33,6 +33,12 @@ declare(strict_types=1);
 //   site:rollback <site> [--by=name]  back to the files the site had before its last deploy
 //   htaccess                      write public/.htaccess from the configuration (and the sites' Content-Security-Policy, config csp)
 require dirname(__DIR__) . '/vendor/autoload.php';
+// a failure no branch below takes is said too: with display_errors off the command would end with no word of why
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, json_encode(['error' => 'internal', 'class' => get_class($e), 'message' => $e->getMessage(),
+        'at' => basename($e->getFile()) . ':' . $e->getLine()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+    exit(70);
+});
 
 use Ramonak\Config;
 use Ramonak\Htaccess;
