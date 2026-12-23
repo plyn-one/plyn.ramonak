@@ -5,7 +5,7 @@ one page to a large application without a rewrite. Content lives in a database, 
 rollback as operations, and as many languages as a site needs, a missing translation served as a machine translation until
 someone edits it. Pages are laid out with [Prastora](https://github.com/plyn-one/plyn.prastora).
 
-Status: being designed; the first site it will serve is michalevic.org. The design: [docs/architecture.md](docs/architecture.md).
+The first site on it is michalevic.org, moved to it in December 2026. The design: [docs/architecture.md](docs/architecture.md).
 
 The engine is under the MIT License ([LICENSE](LICENSE)).
 
