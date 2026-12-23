@@ -6,7 +6,7 @@ namespace Ramonak\Tests;
 use PHPUnit\Framework\TestCase;
 use Ramonak\Operation\Actor;
 
-/** The levels a Klučnik vouches for, by their names, and by the names it sent before. */
+/** The levels a Klucnik vouches for, by their names, and by the names it sent before. */
 final class ActorTest extends TestCase
 {
     public function testLevelsRankInOrder(): void

@@ -4,13 +4,13 @@ declare(strict_types=1);
 namespace Ramonak\Vynik;
 
 /**
- * The pass the owner's Klučnik gives a person to enter vynik.<domain> of a site, once it has let them in and found that
+ * The pass the owner's Klucnik gives a person to enter vynik.<domain> of a site, once it has let them in and found that
  * they may see that site's statistics: base64url of JSON {v: 1, site, host, member, name?, state?, exp}, a dot, and the hex
  * HMAC-SHA256 of "ramonak-vynik-v1\n" and that base64url with the site's bridge key (shared/config.php bridge.<site>).
- * It lives two minutes at most and is taken once. state is what the site's login page gave Klučnik, so a pass is taken
+ * It lives two minutes at most and is taken once. state is what the site's login page gave Klucnik, so a pass is taken
  * only by the browser that asked for it; a pass without state (bin/ramonak vynik:pass) is taken by any browser.
- * Klučnik answers the site's own question whether members may still enter (Sessions::recheck) with the same key:
- * POST <klucnik>/git/vynik/check (the door Klučnik's Access lets through), JSON {site, members}, headers X-Ramonak-Time and X-Ramonak-Signature, the hex HMAC-SHA256
+ * Klucnik answers the site's own question whether members may still enter (Sessions::recheck) with the same key:
+ * POST <klucnik>/git/vynik/check (the door Klucnik's Access lets through), JSON {site, members}, headers X-Ramonak-Time and X-Ramonak-Signature, the hex HMAC-SHA256
  * of "ramonak-vynik-check-v1\n{time}\n{hex SHA-256 of the body}"; it answers {allowed: [members]}.
  */
 final class Pass

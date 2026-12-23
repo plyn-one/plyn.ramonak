@@ -13,7 +13,7 @@ use Ramonak\Render\PageCache;
 use Ramonak\Site;
 
 /**
- * The operations of a site, the same for agents (through Klučnik), a later administration and an API. Each declares the
+ * The operations of a site, the same for agents (through Klucnik), a later administration and an API. Each declares the
  * level it needs; each that changes something runs in one transaction with its event, and removes the built pages it changes.
  */
 final class Operations
@@ -647,7 +647,7 @@ final class Operations
         return $this->stats()->phrases($site, $input);
     }
 
-    /** What a search engine reports of the site's phrases for some days, brought by Klučnik: {engine, from, to, rows}. */
+    /** What a search engine reports of the site's phrases for some days, brought by Klucnik: {engine, from, to, rows}. */
     private function statsPhrasesPut(Site $site, Actor $actor, array $input): array
     {
         return $this->stats()->phrasesPut($site, $input);
@@ -659,12 +659,12 @@ final class Operations
         return ['sessions' => (new \Ramonak\Vynik\Sessions($this->db))->list($site)];
     }
 
-    /** Klučnik no longer lets a member into the site's statistics: every session of theirs on the site ends now. */
+    /** Klucnik no longer lets a member into the site's statistics: every session of theirs on the site ends now. */
     private function vynikRevoke(Site $site, Actor $actor, array $input): array
     {
         $member = self::need($input, 'member');
         if (!is_string($member)) {
-            throw new OperationError('input_invalid', 'member is the identifier Klučnik gave the person');
+            throw new OperationError('input_invalid', 'member is the identifier Klucnik gave the person');
         }
         return ['member' => $member, 'revoked' => (new \Ramonak\Vynik\Sessions($this->db))->revoke($site, $member)];
     }

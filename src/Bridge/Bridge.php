@@ -12,7 +12,7 @@ use Ramonak\OperationError;
 use Ramonak\Site;
 
 /**
- * POST /_ramonak/api: one operation, signed by the frame's Klučnik with the site's bridge key (shared/config.php, bridge.<site>).
+ * POST /_ramonak/api: one operation, signed by the frame's Klucnik with the site's bridge key (shared/config.php, bridge.<site>).
  *
  * Headers: X-Ramonak-Time (unix seconds), X-Ramonak-Nonce (16-64 of [A-Za-z0-9_-]), X-Ramonak-Actor (base64url of JSON
  * {member, level, agent}), X-Ramonak-Signature: hex HMAC-SHA256 of

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Ramonak\Operation;
 
-/** Who asks for an operation, as the frame's Klučnik vouches for them: a member, their level, the agent acting. */
+/** Who asks for an operation, as the frame's Klucnik vouches for them: a member, their level, the agent acting. */
 final class Actor
 {
     public const LEVELS = ['staff' => 1, 'trusted' => 2, 'administrator' => 3];

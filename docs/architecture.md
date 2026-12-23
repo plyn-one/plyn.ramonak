@@ -3,7 +3,7 @@
 Ramonak is a web engine for sites that agents build and keep. A one-page site takes only the kernel and the modules it needs;
 a large application adds modules without rewriting the kernel. This document fixes the decisions of the first slice, which
 serves the new michalevic.org, and the seams that let the engine grow past it. What changes here is decided in the journal
-of this place (kept in Klučnik) first.
+of this place (kept in Klucnik) first.
 
 ## 1. What is inside and what is not
 
@@ -13,12 +13,12 @@ queue, releases. Outside, and never in this repository:
 - a site's kinds of content, templates, theme and settings: in its owner's repository (for Legal Status,
   `Legal-Status-UAB/sites/<site>/`);
 - a site's content: in its database on its hosting;
-- keys and roles: in the Klučnik of the owner's frame;
+- keys and roles: in the Klucnik of the owner's frame;
 - page layout: `plyn-one/plyn.prastora`, linked by each site.
 
 ## Site composition with Prastora (target contract)
 
-The shared target contract for the layout/core, opt-in UI modules, optional Ramonak adapter and site-owned design is maintained in [Prastora's site-contract.md](https://github.com/plyn-one/plyn.prastora/blob/main/docs/site-contract.md). Ramonak's opt-in template adapter is documented in [prastora.md](prastora.md) (Plyń Laba #1124). This architecture remains the authority for Ramonak's existing publishing, language routing, content, form handling and SEO implementation. The Prastora contract does not change runtime behavior before the associated adapter/tests (#1139) and checker/modules (#1129/#1134) are implemented. An individual site pins compatible releases and keeps its templates and CSS in its own owner's frame.
+The shared target contract for the layout/core, opt-in UI modules, optional Ramonak adapter and site-owned design is maintained in [Prastora's site-contract.md](https://github.com/plyn-one/plyn.prastora/blob/main/docs/site-contract.md). Ramonak's opt-in template adapter is documented in [prastora.md](prastora.md) (Plyn Laba #1124). This architecture remains the authority for Ramonak's existing publishing, language routing, content, form handling and SEO implementation. The Prastora contract does not change runtime behavior before the associated adapter/tests (#1139) and checker/modules (#1129/#1134) are implemented. An individual site pins compatible releases and keeps its templates and CSS in its own owner's frame.
 
 ## 2. Runtime
 
@@ -54,7 +54,7 @@ exclusive route, table prefix, operation or job kind, or when a requirement is m
 silently, and none reaches into another's tables: it calls the other's operations or uses an extension point.
 
 Modules of the first slice: `core` (sites, languages, routing, rendering, SEO), `content`, `publication`, `translation`,
-`redirects`, `media`, `forms`, `jobs`, `bridge` (operations over HTTP for Klučnik), `release`.
+`redirects`, `media`, `forms`, `jobs`, `bridge` (operations over HTTP for Klucnik), `release`.
 
 ## 4. Data
 
@@ -120,29 +120,29 @@ one visit, which keeps a keyed hash of them, never the address. A form sent is a
 and holds no doubt of it: `form.release` makes a held one a lead on the day it was sent. Visits and their requests
 (`stat_visit`, `stat_hit`) are kept `keep_days`; their sums per day by page, source, country, device and the rest
 (`stat_day`) for good. `stats.summary`, `stats.breakdown` and `stats.visits` read them. The phrases people searched the
-site by come from the search engines themselves: the frame's Klučnik brings them every day from Google Search Console
+site by come from the search engines themselves: the frame's Klucnik brings them every day from Google Search Console
 and Yandex Webmaster (`stats.phrases_put`, the days it brings replacing those kept, `stat_phrase`), and `stats.phrases`
 reads them by phrase or by page. A visit from an ad keeps its tags: campaign, medium, term (its keyword) and content.
 
 vynik: the same statistics as pages for people at `vynik.<domain of a site>` (`src/Vynik`, `templates/vynik`), drawn on
-the server with no script. A person enters with a pass from the owner's Klučnik (config `vynik`: `klucnik`, or `sites.<site
+the server with no script. A person enters with a pass from the owner's Klucnik (config `vynik`: `klucnik`, or `sites.<site
 key>`), which lets them in and knows who may see which site: base64url JSON `{v, site, host, member, name, state, exp}` and
 its HMAC with the site's bridge key, alive two minutes and taken once (`Vynik\Pass`). The session that follows has no end
-of its own: it ends when the person leaves, when Klučnik calls `vynik.revoke`, or when the site, asking Klučnik every few
+of its own: it ends when the person leaves, when Klucnik calls `vynik.revoke`, or when the site, asking Klucnik every few
 hours (`POST <klucnik>/git/vynik/check`), no longer finds the member allowed. `vynik.sessions` lists who is in;
 `bin/ramonak vynik:pass` gives the installation's administrator a pass of their own.
 
 Every operation that changes something writes an `event` in the same transaction.
 
-## 6. Agents and people: through Klučnik
+## 6. Agents and people: through Klucnik
 
-Agents do not log in to a site. The Klučnik of the owner's frame gets a tool `site`; the site and Klučnik share a bridge
-key (in the installation's `shared/config.php` and in Klučnik's secrets). Klučnik signs each request to
+Agents do not log in to a site. The Klucnik of the owner's frame gets a tool `site`; the site and Klucnik share a bridge
+key (in the installation's `shared/config.php` and in Klucnik's secrets). Klucnik signs each request to
 `POST /_ramonak/api` (HMAC over method, host, path, time, a nonce, the actor and the body; `src/Bridge/Bridge.php`) and
 adds who is acting (member id, level, agent); the site refuses a request older than five minutes or a nonce it has seen,
 and maps the level to its permissions:
 
-| level in Klučnik | may |
+| level in Klucnik | may |
 |---|---|
 | administrator | everything, releases included |
 | trusted | content, publication, rollback, routes, redirects, media, reviews |
@@ -278,7 +278,7 @@ When a source version is published, a `translation` job is queued for each langu
 on, unless that language has an edited version that follows a newer source. A machine version is public to visitors at once but closed to search engines (noindex, out of hreflang and the
 sitemap) until as many distinct reviewers as the site asks (`machine_reviews`, 1 by default; 0 opens it at once) have
 reviewed it as `ok_for_now` and none as `needs_work`. The job asks the model route of the frame's
-Klučnik (its limit and accounting apply), writes a `machine` version and publishes it. The site's glossary of terms is kept in
+Klucnik (its limit and accounting apply), writes a `machine` version and publishes it. The site's glossary of terms is kept in
 its declaration by direction, `glossary.<from>.<to>`, a list of source and target pairs, since one site has sources in
 several languages; for Legal Status it is generated from `Legal-Status-UAB/translation` (tools/term.py glossary).
 
@@ -292,7 +292,7 @@ left `failed` with its reason after the last attempt. Nothing slow runs while a 
 A release is an archive built from a checked commit (code, `vendor/`, compiled assets). It is uploaded into
 `releases/<commit>/` on the host, its migrations run, then the `current` symlink is switched in one step; the previous
 release stays for rollback. Secrets and the database settings live in `shared/`, outside every release and outside the
-document root. Upload and switch go through the hosting connection of the frame's Klučnik; the first installation is the
+document root. Upload and switch go through the hosting connection of the frame's Klucnik; the first installation is the
 same steps done once by an administrator's agent.
 
 Release retention can be inspected with `release:prune --dry-run` and applied with
@@ -321,7 +321,7 @@ A workspace is temporary, not a replacement for independently verified disaster-
 
 ### Disaster recovery
 
-The opt-in CLI uses Restic (installed by the owner) and the frame Klučnik's scoped B2 credential.
+The opt-in CLI uses Restic (installed by the owner) and the frame Klucnik's scoped B2 credential.
 Configure backup in shared/config.php: restic (absolute executable, default /usr/bin/restic),
 credential_file (private JSON from backblaze deliver_key), password_file (private file, at least
 32 characters, independently recoverable outside the hosting account), sources (nonempty list of

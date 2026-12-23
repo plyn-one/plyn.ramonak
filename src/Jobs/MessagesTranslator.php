@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Ramonak\Jobs;
 
 /**
- * A translator over a messages API of Anthropic's shape: the model route of the frame's Klučnik (its monthly limit and
+ * A translator over a messages API of Anthropic's shape: the model route of the frame's Klucnik (its monthly limit and
  * accounting apply), or a provider directly. Configured in shared/config.php: translator => [url, key, model].
  */
 final class MessagesTranslator implements Translator

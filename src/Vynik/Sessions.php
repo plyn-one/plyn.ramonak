@@ -8,12 +8,12 @@ use Ramonak\Site;
 
 /**
  * The sessions of vynik: one per browser a pass let in, kept by the hash of its token, with no end of its own. It ends
- * when the person leaves, when Klučnik revokes the member (vynik.revoke), or when the site asks Klučnik again, every few
+ * when the person leaves, when Klucnik revokes the member (vynik.revoke), or when the site asks Klucnik again, every few
  * hours, which of its members may still enter and one is no longer among them.
  */
 final class Sessions
 {
-    /** seconds between the site's questions to Klučnik about a session's member */
+    /** seconds between the site's questions to Klucnik about a session's member */
     public const RECHECK = 6 * 3600;
 
     public function __construct(private Db $db) {}
@@ -62,10 +62,10 @@ final class Sessions
     }
 
     /**
-     * Asks Klučnik again which members of the site's open sessions not asked about for RECHECK seconds may still enter,
-     * and ends the sessions of the others. Klučnik unreachable or answering otherwise than {allowed: [...]}: nothing ends,
+     * Asks Klucnik again which members of the site's open sessions not asked about for RECHECK seconds may still enter,
+     * and ends the sessions of the others. Klucnik unreachable or answering otherwise than {allowed: [...]}: nothing ends,
      * the next run asks again.
-     * @param callable(list<string>):?list<string> $ask the members Klučnik still allows, or null when it gave no answer
+     * @param callable(list<string>):?list<string> $ask the members Klucnik still allows, or null when it gave no answer
      * @return array{asked:int,revoked:int}|array{error:string}
      */
     public function recheck(Site $site, callable $ask): array

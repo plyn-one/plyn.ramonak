@@ -166,9 +166,9 @@ final class Kernel
     }
 
     /**
-     * Asks each site's Klučnik again which members of its open vynik sessions may still enter (Sessions::recheck), and
+     * Asks each site's Klucnik again which members of its open vynik sessions may still enter (Sessions::recheck), and
      * ends the sessions of those it no longer allows.
-     * @param (callable(string, list<string>):?list<string>)|null $ask a stand-in for Klučnik (site key, members), for tests
+     * @param (callable(string, list<string>):?list<string>)|null $ask a stand-in for Klucnik (site key, members), for tests
      * @return array<string,array<string,mixed>> per site
      */
     public function recheckVynik(?callable $ask = null): array
@@ -187,7 +187,7 @@ final class Kernel
         return $done;
     }
 
-    /** @return list<string>|null the members Klučnik still lets into the site's statistics, or null when it gave no answer */
+    /** @return list<string>|null the members Klucnik still lets into the site's statistics, or null when it gave no answer */
     private static function askKlucnik(string $klucnik, string $key, string $site, array $members): ?array
     {
         $body = (string) json_encode(['site' => $site, 'members' => $members], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);

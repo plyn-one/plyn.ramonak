@@ -15,8 +15,8 @@ use Twig\Loader\FilesystemLoader;
 
 /**
  * vynik.<domain of a site>: the statistics of that site as pages for people, drawn on the server with no script. A person
- * enters with a pass from the owner's Klučnik (Pass), which knows who may see which site; the browser then keeps a session
- * with no end of its own (Sessions). Klučnik's address: config vynik.klucnik, or vynik.sites.<site key> for one site.
+ * enters with a pass from the owner's Klucnik (Pass), which knows who may see which site; the browser then keeps a session
+ * with no end of its own (Sessions). Klucnik's address: config vynik.klucnik, or vynik.sites.<site key> for one site.
  */
 final class Vynik
 {
@@ -53,7 +53,7 @@ final class Vynik
         return $site !== null && ($site->domains[$domain] ?? '') !== 'alias' ? $site : null;
     }
 
-    /** The address of the Klučnik that lets people into the site's statistics, or null when none is configured. */
+    /** The address of the Klucnik that lets people into the site's statistics, or null when none is configured. */
     public function klucnik(Site $site): ?string
     {
         $url = $this->config['sites'][$site->key] ?? $this->config['klucnik'] ?? null;

@@ -28,8 +28,8 @@ final class Words
             'v_desktop' => 'Компьютер', 'v_smartphone' => 'Смартфон', 'v_tablet' => 'Планшет',
         ],
         'en' => [
-            'title' => 'Statistics', 'overview' => 'Overview', 'journal' => 'Visits log', 'enter' => 'Sign in with Klučnik', 'leave' => 'Sign out',
-            'enter_why' => "The site's statistics are open only to those its owner gave access in Klučnik.", 'no_klucnik' => 'Signing in is not set up for this site yet.',
+            'title' => 'Statistics', 'overview' => 'Overview', 'journal' => 'Visits log', 'enter' => 'Sign in with Klucnik', 'leave' => 'Sign out',
+            'enter_why' => "The site's statistics are open only to those its owner gave access in Klucnik.", 'no_klucnik' => 'Signing in is not set up for this site yet.',
             'pass_refused' => 'The pass did not fit: it is out of date, already used or given for another site. Please sign in again.',
             'visits' => 'Visits', 'pages' => 'Pageviews', 'leads' => 'Leads', 'bounce_rate' => 'Bounces', 'average' => 'Average time',
             'by_day' => 'By day', 'last_24' => 'Last 24 hours', 'period' => 'Period', 'days_7' => '7 days', 'days_30' => '30 days',

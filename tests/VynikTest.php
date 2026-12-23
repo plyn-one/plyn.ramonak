@@ -13,7 +13,7 @@ use Ramonak\Site;
 use Ramonak\Vynik\Pass;
 use Ramonak\Vynik\Vynik;
 
-/** vynik.example.test: the login through Klučnik's pass, the session until revoked, the pages, Klučnik asked again. */
+/** vynik.example.test: the login through Klucnik's pass, the session until revoked, the pages, Klucnik asked again. */
 final class VynikTest extends TestCase
 {
     private const KEY = 'a-bridge-key-of-the-example-site-for-tests-0123456789';
@@ -64,7 +64,7 @@ final class VynikTest extends TestCase
         return preg_match('/^' . preg_quote($name, '/') . '=([^;]*)/', (string) ($r->headers['Set-Cookie'] ?? ''), $m) ? $m[1] : null;
     }
 
-    /** A browser that asked Klučnik and came back with its pass: the session's cookie. */
+    /** A browser that asked Klucnik and came back with its pass: the session's cookie. */
     private function enter(): string
     {
         $login = $this->get('/');

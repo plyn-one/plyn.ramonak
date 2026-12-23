@@ -224,7 +224,7 @@ final class Stats
     }
 
     /**
-     * What a search engine reports of the site's phrases for some days (the frame's Klučnik brings it from Google Search
+     * What a search engine reports of the site's phrases for some days (the frame's Klucnik brings it from Google Search
      * Console and Yandex Webmaster): {engine, from, to, rows: [{day, phrase, page?, impressions, clicks, position}]}. The rows
      * of those days of that engine replace what was kept for them, as an engine revises its last days.
      */

@@ -9,5 +9,5 @@ The first site on it is michalevic.org, moved to it in December 2026. The design
 
 The engine is under the MIT License ([LICENSE](LICENSE)).
 
-`place.toml` and `readings/` belong to Plyń, the system this repository is a place of; they
+`place.toml` and `readings/` belong to Plyn, the system this repository is a place of; they
 are not needed to use the engine.
