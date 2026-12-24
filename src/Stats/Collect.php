@@ -10,7 +10,7 @@ use Ramonak\Sites;
 
 /**
  * Visits from the web server's access log (JSON lines of Caddy: ts, status, request{client_ip, method, host, uri,
- * headers}, or user_agent beside a request without headers), read on from where the last run stopped, a log rotated meanwhile finished first. A request counts when it
+ * headers}, or user_agent beside a request without headers; or the common lines of Apache and others, the host first: self::COMMON), read on from where the last run stopped, a log rotated meanwhile finished first. A request counts when it
  * is a page of a site, sent whole (200, or 304 to a browser that has it), to a browser that says its language
  * (Accept-Language, which browsers send and most robots do not) or loads the site's own styles and scripts within a minute,
  * and does not name itself a robot. A form sent (POST, answered 303) counts when the site kept what it sent: as a lead,
@@ -26,6 +26,9 @@ final class Collect
     /** what is not a page, a feed or a sitemap when it answers 404: files of the look, and what scanners try */
     private const NOT_MISSING = '~/\.|\.(php\d?|env|bak|old|orig|save|swp|sql|zip|gz|tar|tgz|7z|rar|ya?ml|ini|log|cfg|conf|json|js|mjs|map|css|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|txt|pdf|mp4|webm|mp3)$|(^|/)(wp-|wordpress|phpmyadmin|cgi-bin|actuator)~i';
     private const NOT_PAGES = '~\.(css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|xml|txt|json|webmanifest|pdf|zip|mp4|webm|mp3)$~i';
+
+    /** host ip - - [time] "method uri protocol" status size "referer" "agent", then anything, and Accept-Language where it is logged, the third in quotes */
+    private const COMMON = '~^(\S+) (\S+) \S+ \S+ \[([^]]+)\] "([A-Z]+) ([^"]*) HTTP/[\d.]+" (\d{3}) \S+ "([^"]*)" "([^"]*)"(?:[^"]*"([^"]*)")?~';
 
     private ?GeoIp $geo;
     /** @var array<string,?Site> */
@@ -43,6 +46,9 @@ final class Collect
         $this->now = $this->db->now();
         $log = (string) $this->stats->config['log'];
         $taken = ['lines' => 0, 'visits' => 0, 'requests' => 0, 'days' => 0];
+        if (str_contains($log, '*')) {
+            return $this->dated($log, $maxBytes, $taken);
+        }
         $stat = @stat($log);
         if ($stat === false) {
             return $taken;
@@ -70,15 +76,66 @@ final class Collect
         }
         foreach ($files as [$file, $from, $current]) {
             // where the reading stopped is kept with the visits it made, so a run that fails takes nothing twice
-            $counts = $this->read($file, $from, $current, $maxBytes, function (int $position) use ($log, $stat): void {
-                $this->db->exec('DELETE FROM stat_reader WHERE log = ?', [$log]);
-                $this->db->exec('INSERT INTO stat_reader (log, inode, position, updated_at) VALUES (?, ?, ?, ?)', [$log, (int) $stat['ino'], $position, $this->now]);
-            });
+            $counts = $this->read($file, $from, $current, $maxBytes, fn (int $position) => $this->keep($log, (int) $stat['ino'], $position));
             foreach ($counts as $k => $n) {
                 $taken[$k] += $n;
             }
         }
         return $taken;
+    }
+
+    /**
+     * A log of a new file each day, whose names sort by their date (config: .../http/*\/http-*.log): each from where the
+     * reading stopped to the newest. The next begins once the one before has had no line for LAG seconds, so its last
+     * lines are taken too.
+     * @param array{lines:int,visits:int,requests:int,days:int} $taken
+     * @return array{lines:int,visits:int,requests:int,days:int}
+     */
+    private function dated(string $log, int $maxBytes, array $taken): array
+    {
+        clearstatcache();
+        $files = glob($log) ?: [];
+        sort($files);
+        $from = 0;
+        $state = $this->db->one('SELECT inode, position, updated_at FROM stat_reader WHERE log = ?', [$log]);
+        if ($state !== null) {
+            $at = array_search((int) $state['inode'], array_map(fn ($f) => (int) @fileinode($f), $files), true);
+            if ($at !== false) {
+                $files = array_slice($files, $at);
+                $from = (int) $state['position'];
+            } else {
+                // the hosting has removed the file read last
+                $files = array_values(array_filter($files, fn ($f) => (int) @filemtime($f) >= (int) $state['updated_at']));
+            }
+        }
+        foreach ($files as $i => $file) {
+            $inode = (int) @fileinode($file);
+            foreach ($this->read($file, $from, true, $maxBytes, fn (int $position) => $this->keep($log, $inode, $position)) as $k => $n) {
+                $taken[$k] += $n;
+            }
+            if ((int) @filesize($file) > $from + $maxBytes || (int) @filemtime($file) > $this->now - self::LAG) {
+                break;
+            }
+            $from = 0;
+        }
+        return $taken;
+    }
+
+    private function keep(string $log, int $inode, int $position): void
+    {
+        $this->db->exec('DELETE FROM stat_reader WHERE log = ?', [$log]);
+        $this->db->exec('INSERT INTO stat_reader (log, inode, position, updated_at) VALUES (?, ?, ?, ?)', [$log, $inode, $position, $this->now]);
+    }
+
+    /** @return array<string,mixed>|null a line in the shape of Caddy's */
+    private static function common(string $raw): ?array
+    {
+        if (!preg_match(self::COMMON, $raw, $m)) {
+            return null;
+        }
+        $headers = array_filter(['Referer' => $m[7], 'User-Agent' => $m[8], 'Accept-Language' => $m[9] ?? '-'], fn ($v) => $v !== '-' && $v !== '');
+        return ['ts' => $m[3], 'status' => (int) $m[6], 'request' => ['client_ip' => $m[2], 'method' => $m[4], 'host' => $m[1], 'uri' => $m[5],
+            'headers' => array_map(fn ($v) => [$v], $headers)]];
     }
 
     /**
@@ -105,7 +162,7 @@ final class Collect
         while (($nl = strpos($data, "\n", $pos)) !== false) {
             $raw = substr($data, $pos, $nl - $pos);
             $pos = $nl + 1;
-            $d = json_decode($raw, true);
+            $d = str_starts_with($raw, '{') ? json_decode($raw, true) : self::common($raw);
             $r = is_array($d) ? ($d['request'] ?? null) : null;
             if (is_array($r) && self::header($r, 'User-Agent') === null && is_string($d['user_agent'] ?? null)) {
                 // a log that keeps no headers of the request, only its agent beside it (Uberspace since 10 December 2026)

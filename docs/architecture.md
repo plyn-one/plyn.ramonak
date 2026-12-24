@@ -118,7 +118,8 @@ touches held entries only.
 
 Statistics: `jobs:run` reads the web server's access log on from where it stopped (config `stats`: `log`, `geoip`,
 `timezone`, `keep_days`, `assets`, `own`) and makes visits of it, with no script and no cookie on the pages
-(`src/Stats`). A page counts when it was sent whole to a browser that says its language or loads the site's own styles,
+(`src/Stats`). The log is JSON lines of Caddy or the common format with the host first and, best, Accept-Language in
+quotes at the end; `log` with a `*` is a log of a new file each day (alwaysdata: `admin/logs/http/*/http-*.log`). A page counts when it was sent whole to a browser that says its language or loads the site's own styles,
 and does not name itself a robot; requests of one browser at one address with less than half an hour between them are
 one visit, which keeps a keyed hash of them, never the address. A form sent is a lead of its visit once the site kept it
 and holds no doubt of it: `form.release` makes a held one a lead on the day it was sent. Visits and their requests

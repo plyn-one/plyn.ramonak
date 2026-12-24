@@ -253,6 +253,39 @@ final class StatsTest extends TestCase
         $this->assertSame(3, $this->op('stats.visits')['visits'][0]['pages']);
     }
 
+    public function testALogOfAFileEachDayInTheCommonFormatIsReadOnFromDayToDay(): void
+    {
+        mkdir($this->dir . '/http/2026', 0777, true);
+        $k = new Kernel(new Config(['database' => ['dsn' => 'sqlite:' . $this->dir . '/db.sqlite'], 'var_dir' => $this->dir . '/var',
+            'sites_dir' => dirname(__DIR__) . '/examples/sites', 'cache_dir' => $this->dir . '/public/_cache', 'experimental' => false, 'forms_salt' => 'test-salt',
+            'stats' => ['log' => $this->dir . '/http/*/http-*.log', 'timezone' => 'Europe/Warsaw']]));
+        $line = fn (int $at, string $uri, string $ip, string $agent, string $end = '') => sprintf("example.test %s - - [%s] \"GET %s HTTP/2.0\" 200 1435 \"https://yandex.ru/%%22a b\" \"%s\" https 0.001%s\n",
+            $ip, (new \DateTimeImmutable('@' . $at))->format('d/M/Y:H:i:s O'), $uri, $agent, $end);
+        [$one, $two] = [$this->dir . '/http/2026/http-2026-01-01.log', $this->dir . '/http/2026/http-2026-01-02.log'];
+        $t = $this->t0;
+        file_put_contents($one, $line($t, '/en', '198.51.0.0', self::CHROME, ' "en-US,en;q=0.9"')
+            . $line($t, '/en', '203.0.0.0', self::CHROME, ' "-"')               // says no language and loads nothing
+            . $line($t, '/en', '203.0.1.0', self::IPHONE) . $line($t + 1, '/assets/site.css', '203.0.1.0', self::IPHONE)
+            . $line($t, '/en', '66.249.0.0', self::BOT, ' "en"') . "not a line\n");
+        $first = $k->collectStats();
+        $this->assertSame([5, 2, 2], [$first['lines'], $first['visits'], $first['requests']]);
+        $this->assertSame(0, $k->collectStats()['lines'], 'nothing is taken twice');
+        $this->assertSame(['yandex.ru', 'Chrome'], array_values((array) $k->db->one("SELECT CASE WHEN referrer LIKE '%yandex.ru%' OR source_name LIKE 'Yandex%' THEN 'yandex.ru' ELSE referrer END r, browser FROM stat_visit ORDER BY id LIMIT 1")));
+
+        // the day turns: the new file waits while the old one may still hold a line too young to take
+        file_put_contents($one, $line($t + 60, '/en/contacts', '198.51.0.0', self::CHROME, ' "en"'), FILE_APPEND);
+        file_put_contents($two, $line($t + 90, '/en', '198.51.0.0', self::CHROME, ' "en"'));
+        $this->assertSame([1, 0], [($r = $k->collectStats())['requests'], $r['visits']]);
+        touch($one, time() - 300);
+        $this->assertSame([1, 0], [($r = $k->collectStats())['requests'], $r['visits']]);
+        $this->assertSame(3, (int) $k->db->value("SELECT MAX(pages) FROM stat_visit"));
+
+        // the hosting removes the file read last: the newer ones are read from their start
+        rename($two, $this->dir . '/gone');
+        file_put_contents($this->dir . '/http/2026/http-2026-01-03.log', $line($t + 120, '/en', '198.51.0.0', self::CHROME, ' "en"'));
+        $this->assertSame(1, $k->collectStats()['requests']);
+    }
+
     public function testTheFirstRunTakesTheRotatedLogsTheHostingStillKeeps(): void
     {
         $lang = ['Accept-Language' => 'ru'];
