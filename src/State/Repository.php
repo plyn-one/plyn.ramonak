@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Ramonak\State;
 
 /**
- * Experimental bounded state format. Pure bytes in/out: database capture and filesystem
+ * Experimental bounded state format, told in docs/state-experiment.md. Pure bytes in/out: database capture and filesystem
  * publication belong to a separate layer. The previous authenticated manifest is the
  * deduplication index. No local metadata is necessary to restore a named state.
  */
