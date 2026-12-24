@@ -18,9 +18,17 @@ final class Db
     /** @var list<callable(): void> what runs once the outermost transaction commits */
     private array $afterCommit = [];
 
-    public function __construct(string $dsn, ?string $user = null, ?string $password = null)
+    public function __construct(string $dsn, ?string $user = null, ?string $password = null, ?string $sslCa = null)
     {
-        $this->pdo = new PDO($dsn, $user, $password, [
+        $options = [];
+        if ($sslCa !== null) {
+            if (!is_file($sslCa)) {
+                throw new \RuntimeException('Ramonak: no file of certificate authorities at ' . $sslCa);
+            }
+            // the constant moved in PHP 8.4, the old name is deprecated since 8.5
+            $options[class_exists(\Pdo\Mysql::class) ? \Pdo\Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
+        }
+        $this->pdo = new PDO($dsn, $user, $password, $options + [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,

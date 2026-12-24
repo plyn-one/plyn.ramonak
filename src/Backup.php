@@ -194,13 +194,14 @@ final class Backup
             throw new OperationError('backup_database', 'Invalid MariaDB database name', 409);
         }
         // Single-transaction is consistent only for transactional tables.
-        $connection = new Db($dsn, $db['user'] ?? null, $db['password'] ?? null);
+        $connection = new Db($dsn, $db['user'] ?? null, $db['password'] ?? null, $db['ssl_ca'] ?? null);
         if ((int) $connection->value("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' AND ENGINE <> 'InnoDB'") !== 0) {
             throw new OperationError('backup_database', 'Nontransactional tables require a different backup method', 409);
         }
         $defaults = $dir . '/.mysql-client.cnf';
         $values = ['user' => (string) ($db['user'] ?? ''), 'password' => (string) ($db['password'] ?? '')];
         foreach (['host', 'port', 'unix_socket'] as $k) if (isset($parts[$k])) $values[$k === 'unix_socket' ? 'socket' : $k] = $parts[$k];
+        if (isset($db['ssl_ca'])) $values['ssl-ca'] = (string) $db['ssl_ca'];
         $text = "[client]\n";
         foreach ($values as $k => $v) {
             if (preg_match('/[\r\n\0]/', $v)) throw new OperationError('backup_database', 'Unsupported database client setting', 409);

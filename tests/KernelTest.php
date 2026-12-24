@@ -78,6 +78,12 @@ final class KernelTest extends TestCase
         return $this->op('content.save', ['item' => $key, 'lang' => 'ru', 'fields' => $fields, 'publish' => $publish]);
     }
 
+    public function testACertificateFileThatIsNotThereIsNamedBeforeAnyConnection(): void
+    {
+        $this->expectExceptionMessage('no file of certificate authorities at ' . $this->dir . '/none.crt');
+        new \Ramonak\Db('mysql:host=127.0.0.1;port=1', 'u', 'p', $this->dir . '/none.crt');
+    }
+
     public function testATextChangedInSubstanceIsDatedByTheEngineAndATypoIsNot(): void
     {
         $body = '<p>' . implode(' ', array_map(fn ($i) => 'слово' . $i, range(1, 60))) . '</p>';
