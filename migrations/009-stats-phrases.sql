@@ -1,5 +1,5 @@
 -- Statistics: the phrases a search engine showed the site for, per day, as the engine reports them (Google Search Console,
--- Yandex Webmaster; the frame's Klučnik brings them, stats.phrases_put), with the page shown where the engine names it.
+-- Yandex Webmaster; the frame's Klucnik brings them, stats.phrases_put), with the page shown where the engine names it.
 CREATE TABLE stat_phrase (
   site_id {{REF}} NOT NULL,
   day CHAR(10) NOT NULL,

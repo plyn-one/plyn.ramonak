@@ -1,5 +1,5 @@
--- vynik: the statistics' own pages at vynik.<a site's domain>, entered with a pass from the owner's Klučnik. A session is
--- kept by the hash of its token (the browser keeps the token) until Klučnik revokes it, by telling the site (vynik.revoke)
+-- vynik: the statistics' own pages at vynik.<a site's domain>, entered with a pass from the owner's Klucnik. A session is
+-- kept by the hash of its token (the browser keeps the token) until Klucnik revokes it, by telling the site (vynik.revoke)
 -- or by no longer allowing its member when the site asks again (checked_at).
 CREATE TABLE vynik_session (
   id {{ID}},
