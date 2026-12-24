@@ -28,6 +28,8 @@ The shared target contract for the layout/core, opt-in UI modules, optional Ramo
   data layer (section 4), so both run the same code; SQL that only one of them speaks lives in one adapter.
   Where the server asks for an encrypted connection, `database.ssl_ca` in `shared/config.php` names the file of
   certificate authorities (such as /etc/ssl/certs/ca-certificates.crt); the backup's dump uses it too.
+  Such a connection may take tens of milliseconds to open (36-80 on alwaysdata): `database.persistent` keeps it open
+  between requests, one for each PHP process.
 - Twig because agents know it well, it escapes by default, and a sandbox can confine a template edited from content.
   Templates are compiled and cached per release.
 - No JavaScript is required to read a page. A module may add a script for an interaction, never for content.

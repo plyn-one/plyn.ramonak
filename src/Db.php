@@ -18,9 +18,10 @@ final class Db
     /** @var list<callable(): void> what runs once the outermost transaction commits */
     private array $afterCommit = [];
 
-    public function __construct(string $dsn, ?string $user = null, ?string $password = null, ?string $sslCa = null)
+    public function __construct(string $dsn, ?string $user = null, ?string $password = null, ?string $sslCa = null, bool $persistent = false)
     {
-        $options = [];
+        // PHP keeps the connection for the next request; one left within a transaction it rolls back itself
+        $options = $persistent ? [PDO::ATTR_PERSISTENT => true] : [];
         if ($sslCa !== null) {
             if (!is_file($sslCa)) {
                 throw new \RuntimeException('Ramonak: no file of certificate authorities at ' . $sslCa);

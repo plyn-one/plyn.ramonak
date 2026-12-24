@@ -78,7 +78,7 @@ final class Kernel
     public function __construct(public readonly Config $config, ?Translator $translator = null, ?Codec $codec = null, ?Embedder $embedder = null)
     {
         $db = $config->require('database');
-        $this->db = new Db((string) $db['dsn'], $db['user'] ?? null, $db['password'] ?? null, $db['ssl_ca'] ?? null);
+        $this->db = new Db((string) $db['dsn'], $db['user'] ?? null, $db['password'] ?? null, $db['ssl_ca'] ?? null, (bool) ($db['persistent'] ?? false));
         $var = (string) $config->require('var_dir');
         $this->sites = new Sites($this->db, (string) $config->require('sites_dir'), $var);
         $this->content = new Content($this->db);
