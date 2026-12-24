@@ -286,6 +286,20 @@ final class StatsTest extends TestCase
         $this->assertSame(1, $k->collectStats()['requests']);
     }
 
+    public function testACommonLogWithoutTheHostIsOfTheHostTheConfigurationNames(): void
+    {
+        $line = fn (int $at, string $uri, string $ip) => sprintf("%s - - [%s] \"GET %s HTTP/2.0\" 200 1435 \"-\" \"%s\"\n", $ip, (new \DateTimeImmutable('@' . $at))->format('d/M/Y:H:i:s O'), $uri, self::CHROME);
+        $lines = $line($this->t0, '/en', '198.51.0.0') . $line($this->t0 + 1, '/assets/site.css', '198.51.0.0') . $line($this->t0, '/en', '203.0.0.0');
+        $visits = function (array $stats) use ($lines): array {
+            file_put_contents($log = $this->dir . '/' . count($stats) . '.log', $lines);
+            $k = new Kernel(new Config(['database' => ['dsn' => 'sqlite:' . $this->dir . '/db.sqlite'], 'var_dir' => $this->dir . '/var', 'sites_dir' => dirname(__DIR__) . '/examples/sites',
+                'cache_dir' => $this->dir . '/public/_cache', 'experimental' => false, 'forms_salt' => 'test-salt', 'stats' => ['log' => $log] + $stats]));
+            return array_intersect_key($k->collectStats(), ['lines' => 0, 'visits' => 0]);
+        };
+        $this->assertSame(['lines' => 3, 'visits' => 0], $visits([]));
+        $this->assertSame(['lines' => 3, 'visits' => 1], $visits(['host' => 'example.test']), 'the browser that loaded the styles');
+    }
+
     public function testTheFirstRunTakesTheRotatedLogsTheHostingStillKeeps(): void
     {
         $lang = ['Accept-Language' => 'ru'];

@@ -27,8 +27,8 @@ final class Collect
     private const NOT_MISSING = '~/\.|\.(php\d?|env|bak|old|orig|save|swp|sql|zip|gz|tar|tgz|7z|rar|ya?ml|ini|log|cfg|conf|json|js|mjs|map|css|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|txt|pdf|mp4|webm|mp3)$|(^|/)(wp-|wordpress|phpmyadmin|cgi-bin|actuator)~i';
     private const NOT_PAGES = '~\.(css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|xml|txt|json|webmanifest|pdf|zip|mp4|webm|mp3)$~i';
 
-    /** host ip - - [time] "method uri protocol" status size "referer" "agent", then the protocol and the seconds it took, and Accept-Language in quotes, where they are logged */
-    private const COMMON = '~^(\S+) (\S+) \S+ \S+ \[([^]]+)\] "([A-Z]+) ([^"]*) HTTP/[\d.]+" (\d{3}) \S+ "([^"]*)" "([^"]*)"(?: [a-z]+)?(?: (\d+\.\d+))?(?:[^"]*"([^"]*)")?~';
+    /** the host, where it is logged (else config stats.host), then ip - - [time] "method uri protocol" status size "referer" "agent", then the protocol and the seconds it took, and Accept-Language in quotes, where they are logged */
+    private const COMMON = '~^(?:(\S+) )?(\S+) \S+ \S+ \[([^]]+)\] "([A-Z]+) ([^"]*) HTTP/[\d.]+" (\d{3}) \S+ "([^"]*)" "([^"]*)"(?: [a-z]+)?(?: (\d+\.\d+))?(?:[^"]*"([^"]*)")?~';
 
     private ?GeoIp $geo;
     /** @var array<string,?Site> */
@@ -132,13 +132,13 @@ final class Collect
     }
 
     /** @return array<string,mixed>|null a line in the shape of Caddy's */
-    private static function common(string $raw): ?array
+    private function common(string $raw): ?array
     {
         if (!preg_match(self::COMMON, $raw, $m)) {
             return null;
         }
         $headers = array_filter(['Referer' => $m[7], 'User-Agent' => $m[8], 'Accept-Language' => $m[10] ?? '-'], fn ($v) => $v !== '-' && $v !== '');
-        return ['ts' => $m[3], 'status' => (int) $m[6], 'duration' => ($m[9] ?? '') === '' ? null : (float) $m[9], 'request' => ['client_ip' => $m[2], 'method' => $m[4], 'host' => $m[1], 'uri' => $m[5],
+        return ['ts' => $m[3], 'status' => (int) $m[6], 'duration' => ($m[9] ?? '') === '' ? null : (float) $m[9], 'request' => ['client_ip' => $m[2], 'method' => $m[4], 'host' => $m[1] !== '' ? $m[1] : (string) ($this->stats->config['host'] ?? ''), 'uri' => $m[5],
             'headers' => array_map(fn ($v) => [$v], $headers)]];
     }
 
@@ -166,7 +166,7 @@ final class Collect
         while (($nl = strpos($data, "\n", $pos)) !== false) {
             $raw = substr($data, $pos, $nl - $pos);
             $pos = $nl + 1;
-            $d = str_starts_with($raw, '{') ? json_decode($raw, true) : self::common($raw);
+            $d = str_starts_with($raw, '{') ? json_decode($raw, true) : $this->common($raw);
             $r = is_array($d) ? ($d['request'] ?? null) : null;
             if (is_array($r) && self::header($r, 'User-Agent') === null && is_string($d['user_agent'] ?? null)) {
                 // a log that keeps no headers of the request, only its agent beside it (Uberspace since 10 December 2026)
