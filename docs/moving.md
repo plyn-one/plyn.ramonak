@@ -1,7 +1,7 @@
 # Moving a site without losing its addresses
 
 For a site that moves to another engine or host, whatever the engine: the steps that do not depend on Ramonak are written
-so that an owner on any engine can follow them; what Ramonak does for them is said where it does.
+so that an owner on any engine can follow them; what Ramonak does for them is said where it does. An installation of Ramonak that only changes its host: the last section.
 
 An address is lost when a search engine, a link on another site or a feed reader still asks for it and the new site
 answers 404. Search engines then drop the page and what other sites gave it, and a reader of a link finds nothing. A list
@@ -49,3 +49,34 @@ address, and the sitemap of the new site submitted.
   the 404 report of the search engines. Each one found gets its decision from step 2.
 - Search Console's Pages report and URL inspection of the main pages after the first week: new pages indexed, old ones
   moving to "Page with redirect". The report lags several days behind the site.
+
+## An installation of Ramonak to another host
+
+A move of the whole installation, by commands of the engine; it changes no address. The old one is only read, so it can be
+taken back until its host is given up.
+
+1. **The new installation, empty.** `releases/<first 12 of the commit>/` with the commit the old one runs, its `vendor/`
+   (`composer install --no-dev`) and `RELEASE` with the full commit; `current` linked to it; `shared/config.php` of its own;
+   `var/` and the document root's `index.php`, which names the configuration. Then `migrate` and `htaccess`, and nothing
+   else: `site:sync` would make the database no longer empty.
+2. **The configuration is written, not copied.** Of the new host: `database`, the folders (`var_dir`, `sites_dir`,
+   `cache_dir`, `media_dir`, `public_dir`), `stats.log` and its `own` addresses, `host_folders`, the paths of `backup`. The
+   same as before: `bridge`, `indexnow`, `mail`, `csp`, `security_headers` and the rest, their secrets carried privately,
+   never in the package. Set `forms_salt` on both where it is not set: left out, it is made from the path of `var/`. The
+   import names the entries still missing (`config_missing`).
+3. **Before.** On the old host: `move:answers <site> > before.json` for each site.
+4. **The package.** Stop the old host's cron, so that no letter is sent from both, and let nothing be published until the
+   end. `move:export <task> --public=assets` (every folder and file of the document root that is the sites' own) makes it in
+   a private workspace. It holds personal data: carry it over SSH only (`rsync -a`), and `storage:finish <workspace>` after.
+5. **The import.** On the new host: `move:import <package>`. It goes only into an empty database and empty folders, holds
+   each file and table to its digest, and makes the search anew. Left behind on purpose: built pages, how far the access log
+   was read, nonces, and the meaning of the search, which `search:embed` makes again.
+6. **After.** `move:answers <site> > after.json` on the new host, `move:compare before.json after.json`: nothing may differ.
+   Then the same addresses through the web server, with the host's name forced (`curl --resolve`), and a built page twice.
+7. **The switch.** The domain and its certificate on the new host, the cron there (`jobs:run`, `backup:due`), then DNS, its
+   TTL lowered a day before. A form sent and its letter received, `release:status`, a backup and its restore.
+8. **Back.** Before anything was written on the new host: DNS back and the old cron on. After that, the same move the other
+   way, into an empty installation on the old host: the import never writes over one that holds a site.
+
+A database may change its kind on the way (SQLite, MariaDB). PHP and its image libraries may differ: pictures move as they
+are, only smaller copies are made anew.
