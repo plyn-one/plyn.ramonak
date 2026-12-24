@@ -151,6 +151,10 @@ final class Db
         $sql = (string) preg_replace_callback('/\{\{VECTOR (\d+)\}\}/', fn (array $m) => $this->vectors() ? "VECTOR({$m[1]})" : ($mysql ? 'LONGBLOB' : 'BLOB'), $sql);
         $sql = (string) preg_replace_callback('/\{\{VECTOR_INDEX (\w+) ON (\w+) \((\w+)\)\}\}/', fn (array $m) => $this->vectors()
             ? "ALTER TABLE {$m[2]} ADD VECTOR INDEX IF NOT EXISTS {$m[1]} ({$m[3]}) DISTANCE=cosine" : '', $sql);
+        // MySQL, which is not MariaDB, knows no IF NOT EXISTS for an index: there a failed run is not simply repeated
+        if ($mysql && !$this->mariadb()) {
+            $sql = str_replace('CREATE INDEX IF NOT EXISTS ', 'CREATE INDEX ', $sql);
+        }
         return strtr($sql, [
             '{{ID}}' => $mysql ? 'BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY' : 'INTEGER PRIMARY KEY AUTOINCREMENT',
             '{{REF}}' => $mysql ? 'BIGINT UNSIGNED' : 'INTEGER',
@@ -167,10 +171,22 @@ final class Db
     public function vectors(): bool
     {
         if ($this->vectors === null) {
-            $version = $this->driver === 'mysql' ? (string) $this->value('SELECT VERSION()') : '';
-            $this->vectors = str_contains(strtolower($version), 'mariadb') && version_compare((string) strtok($version, '-'), '11.7', '>=');
+            $this->vectors = $this->mariadb() && version_compare((string) strtok($this->version(), '-'), '11.7', '>=');
         }
         return $this->vectors;
+    }
+
+    private ?string $version = null;
+
+    private function version(): string
+    {
+        return $this->version ??= $this->driver === 'mysql' ? (string) $this->value('SELECT VERSION()') : '';
+    }
+
+    /** Whether the server is MariaDB, not the MySQL it speaks alike with. */
+    private function mariadb(): bool
+    {
+        return str_contains(strtolower($this->version()), 'mariadb');
     }
 
     public function now(): int
