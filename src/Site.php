@@ -76,23 +76,42 @@ final class Site
 
     /**
      * The language the root sends a visitor to: the first of their browser's languages the site has, by Accept-Language
-     * and its q-values; otherwise the site's default language, which is also x-default for search engines.
+     * and its q-values; otherwise the site's default language, which is also x-default for search engines. A tag asked
+     * for is looked up whole, then without its last part, again and again (RFC 4647, lookup): be-Latn-BY finds be-Latn
+     * where the site has it, else be.
      */
     public function negotiate(?string $acceptLanguage): string
     {
         $wanted = [];
         foreach (explode(',', (string) $acceptLanguage) as $i => $part) {
-            if (preg_match('/^\s*([A-Za-z]{1,8})(?:-[A-Za-z0-9]{1,8})*\s*(?:;\s*q\s*=\s*([0-9.]+))?\s*$/', $part, $m)) {
+            if (preg_match('/^\s*([A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*)\s*(?:;\s*q\s*=\s*([0-9.]+))?\s*$/', $part, $m)) {
                 $wanted[] = [strtolower($m[1]), isset($m[2]) ? (float) $m[2] : 1.0, $i];
             }
         }
         usort($wanted, fn ($a, $b) => [$b[1], $a[2]] <=> [$a[1], $b[2]]);
-        foreach ($wanted as [$lang, $q]) {
-            if ($q > 0 && isset($this->languages[$lang])) {
-                return $lang;
+        $tags = [];
+        foreach (array_keys($this->languages) as $lang) {
+            $tags[strtolower((string) $lang)] = (string) $lang;
+        }
+        foreach ($wanted as [$tag, $q]) {
+            for (; $q > 0 && $tag !== ''; $tag = substr($tag, 0, (int) strrpos($tag, '-'))) {
+                if (isset($tags[$tag])) {
+                    return $tags[$tag];
+                }
             }
         }
         return $this->defaultLanguage;
+    }
+
+    /** The locale the pages of a language name in og:locale, as en_GB: site.json languages[].locale, else the tag itself. */
+    public function locale(string $lang): string
+    {
+        foreach ($this->declaration['languages'] ?? [] as $l) {
+            if (($l['lang'] ?? null) === $lang && is_string($l['locale'] ?? null)) {
+                return $l['locale'];
+            }
+        }
+        return $lang;
     }
 
     public function home(string $lang): string

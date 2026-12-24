@@ -156,8 +156,8 @@ like any other.
 
 A request is resolved: domain to site (an alias redirects to the primary domain), path prefix to language, path to route.
 A site may give every language its prefix (`/ru/…`, `/en/…`); then its root `/` sends a visitor (302, `Vary:
-Accept-Language`, never built as a file) to the first of their browser's languages it has, else to its default language,
-which a search engine also gets; the home pages name the root as `x-default`, other pages the version in the default
+Accept-Language`, never built as a file) to the first of their browser's languages it has, each tag looked up whole and
+then without its last part (`be-Latn-BY`, `be-Latn`, `be`), else to its default language, which a search engine also gets; the home pages name the root as `x-default`, other pages the version in the default
 language. Old addresses without a prefix are kept as 301s to their new pages. An unknown address whose last segments
 are a redirected old address (an earlier engine's copy of its pages under a language prefix, `/en/news/x` beside
 `/news/x`, or its relative links glued to the page they stood on, `/news/news/x`) answers as that old address does; one
@@ -210,7 +210,8 @@ robots.txt carries Yandex's Clean-param for campaign parameters and blocks no AI
 the web server alike, carry HSTS (not on an experimental installation), nosniff, SAMEORIGIN, a referrer policy and a
 window of their own (Cross-Origin-Opener-Policy same-origin): `security_headers` of the configuration changes a value
 or drops one with null (HSTS with includeSubDomains where every host of the domain has https); the web server
-compresses text and gives versioned assets a year of cache. Open Graph and Twitter cards come with the head, and so
+compresses text and gives versioned assets a year of cache. Open Graph and Twitter cards come with the head (its og:locale is the `locale` of the language in site.json, else its
+tag), and so
 does the reader's saved colour scheme (Prastora's `prastora.theme`), set before the first paint.
 
 A Content-Security-Policy (Csp; config `csp`: off, report-only or enforce, for all sites or by site key) keeps scripts

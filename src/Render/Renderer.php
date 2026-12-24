@@ -107,7 +107,7 @@ final class Renderer
             'site' => $this->siteContext($site, $lang),
             'page' => ['key' => null, 'kind' => 'search', 'fields' => ['title' => $name], 'path' => $path, 'url' => $site->url($path)],
             'seo' => ['title' => ($q === '' ? $name : $name . ': ' . $q) . ' | ' . $site->name($lang), 'description' => '', 'canonical' => $site->url($path),
-                'alternates' => [], 'x_default' => null, 'indexable' => false, 'robots' => 'noindex, follow', 'locale' => $lang, 'og_type' => 'website',
+                'alternates' => [], 'x_default' => null, 'indexable' => false, 'robots' => 'noindex, follow', 'locale' => $site->locale($lang), 'og_type' => 'website',
                 'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null],
             'languages' => $languages,
             'request' => ['query' => $query],
@@ -193,7 +193,7 @@ final class Renderer
                 'search' => ($path = Index::path($site, $lang)) === null ? null : ['path' => $path, 'url' => $site->url($path)]],
                 'languages' => $this->languageLinks($site, 0, $lang),
                 'seo' => ['title' => $site->name($lang), 'description' => '', 'canonical' => null, 'alternates' => [], 'x_default' => null,
-                    'indexable' => false, 'locale' => $lang, 'og_type' => 'website', 'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null]]));
+                    'indexable' => false, 'locale' => $site->locale($lang), 'og_type' => 'website', 'site_name' => $site->name($lang), 'image' => null, 'jsonld' => null]]));
         } catch (\Twig\Error\LoaderError) {
             return '<!doctype html><title>404</title><h1>404</h1>';
         }
@@ -222,7 +222,7 @@ final class Renderer
             'alternates' => count($alternates) > 1 ? $alternates : [],
             // x-default: the root that chooses a language, where every language has its prefix; otherwise the default language
             'x_default' => count($alternates) > 1 ? ($site->prefixedOnly() && $path === $this->routes->homePath($site, $lang) ? $site->url('/') : ($default ?? $alternates[0]['url'])) : null,
-            'indexable' => $site->indexable && !$this->experimental && $open, 'locale' => $lang,
+            'indexable' => $site->indexable && !$this->experimental && $open, 'locale' => $site->locale($lang),
             'og_type' => is_string($site->declaration['kinds'][$kind]['schema'] ?? null) ? 'article' : 'website', 'site_name' => $site->name($lang),
             'image' => $picture['url'] ?? null, 'image_width' => $picture['width'] ?? null, 'image_height' => $picture['height'] ?? null,
             'jsonld' => $this->jsonLd($site, $itemId, $kind, $lang, $path, $fields, $publishedAt, $title)] + $this->article($site, $kind, $lang, $fields);
