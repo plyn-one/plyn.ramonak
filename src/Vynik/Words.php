@@ -15,15 +15,25 @@ final class Words
             'by_day' => 'По дням', 'last_24' => 'Последние 24 часа', 'period' => 'Период', 'days_7' => '7 дней', 'days_30' => '30 дней',
             'days_90' => '90 дней', 'days_365' => 'Год', 'from' => 'с', 'to' => 'по', 'show' => 'Показать', 'more' => 'Все', 'earlier' => 'Раньше',
             'nothing' => 'За этот период ничего нет.', 'unknown' => 'не определено', 'requests' => 'Страницы визита', 'lead' => 'заявка',
-            'search_kind' => 'поиск по сайту', 'value' => 'Значение', 'of_visits' => 'доля визитов',
+            'search_kind' => 'поиск по сайту', 'value' => 'Значение', 'nothing_found' => 'ничего не найдено', 'click_kind' => 'нажатие', 'lead_rate' => 'С заявкой', 'of_visits' => 'доля визитов',
             'phrases' => 'Поисковые фразы', 'by_phrase' => 'По фразам', 'by_page' => 'По страницам', 'phrase' => 'Фраза', 'page' => 'Страница', 'engines' => 'Поисковики',
             'impressions' => 'Показы', 'clicks' => 'Переходы', 'ctr' => 'CTR', 'position' => 'Позиция', 'latest' => 'данные по',
             'phrases_note' => 'Фразы, показы и позиции сообщают сами поисковики (Google Search Console и Яндекс Вебмастер) с задержкой в 2–3 дня.',
             'no_phrases' => 'Поисковики ещё не прислали фраз за этот период.',
             'd_medium' => 'Каналы рекламы', 'd_term' => 'Ключевые слова рекламы', 'd_content' => 'Объявления',
             'd_page' => 'Страницы', 'd_entry' => 'Страницы входа', 'd_exit' => 'Страницы выхода', 'd_source_name' => 'Источники', 'd_source' => 'Типы источников',
-            'd_referrer' => 'Ссылающиеся сайты', 'd_campaign' => 'Кампании', 'd_search' => 'Поиск по сайту', 'd_lead' => 'Заявки по страницам',
+            'd_referrer' => 'Ссылающиеся сайты', 'd_campaign' => 'Кампании', 'd_search' => 'Поиск по сайту', 'd_search_empty' => 'Поиск без результатов', 'd_lead' => 'Заявки по страницам',
             'd_country' => 'Страны', 'd_device' => 'Устройства', 'd_os' => 'Системы', 'd_browser' => 'Браузеры', 'd_lang' => 'Языки',
+            'clicked' => 'Нажатия', 'clicked_what' => 'На что нажимали', 'clicked_where' => 'На каких страницах', 'times' => 'Раз',
+            'clicked_note' => 'Здесь то, что сайт просит считать: контакты, формы и всё, что отмечено в его шаблонах. Кто нажал и что писал в форму, не хранится.',
+            'c_phone' => 'Телефон', 'c_email' => 'Почта', 'c_sms' => 'SMS', 'c_viber' => 'Viber', 'c_telegram' => 'Telegram', 'c_whatsapp' => 'WhatsApp', 'c_signal' => 'Signal', 'c_messenger' => 'Messenger',
+            'c_form-start' => 'Начали заполнять форму', 'c_form-send' => 'Нажали «отправить» в форме',
+            'robots' => 'ИИ-роботы', 'robots_which' => 'Кто читает', 'robots_pages' => 'Что читают', 'robot' => 'Робот', 'purpose' => 'Зачем', 'reads' => 'Прочтений', 'pages_n' => 'Страниц', 'last_day' => 'Последний раз',
+            'robots_note' => 'Роботы названы так, как представились сами; имя можно и подделать. В визиты они не входят.',
+            'p_train' => 'для обучения модели', 'p_search' => 'для поиска с ИИ', 'p_asked' => 'по просьбе человека',
+            'health' => 'Скорость и ошибки', 'slowest' => 'Самые долгие страницы', 'errors' => 'Ошибки сервера', 'answers' => 'Ответов', 'average_time' => 'В среднем', 'longest' => 'Дольше всего', 'slow_n' => 'Дольше секунды',
+            'error_code' => 'Код', 'no_errors' => 'Ошибок сервера не было.', 'no_times' => 'Журнал этого хостинга не сообщает времени ответа.',
+            'health_note' => 'Считаются все ответы, людям и роботам. Время включает передачу страницы посетителю, поэтому медленная связь тоже его увеличивает.',
             's_direct' => 'Прямые заходы', 's_search' => 'Поиск', 's_social' => 'Соцсети', 's_ai' => 'ИИ-помощники', 's_website' => 'Сайты', 's_campaign' => 'Реклама и рассылки',
             'v_desktop' => 'Компьютер', 'v_smartphone' => 'Смартфон', 'v_tablet' => 'Планшет',
         ],
@@ -35,15 +45,25 @@ final class Words
             'by_day' => 'By day', 'last_24' => 'Last 24 hours', 'period' => 'Period', 'days_7' => '7 days', 'days_30' => '30 days',
             'days_90' => '90 days', 'days_365' => 'Year', 'from' => 'from', 'to' => 'to', 'show' => 'Show', 'more' => 'All', 'earlier' => 'Earlier',
             'nothing' => 'Nothing in this period.', 'unknown' => 'unknown', 'requests' => 'Pages of the visit', 'lead' => 'lead',
-            'search_kind' => 'site search', 'value' => 'Value', 'of_visits' => 'share of visits',
+            'search_kind' => 'site search', 'value' => 'Value', 'nothing_found' => 'nothing found', 'click_kind' => 'click', 'lead_rate' => 'With a lead', 'of_visits' => 'share of visits',
             'phrases' => 'Search phrases', 'by_phrase' => 'By phrase', 'by_page' => 'By page', 'phrase' => 'Phrase', 'page' => 'Page', 'engines' => 'Engines',
             'impressions' => 'Impressions', 'clicks' => 'Clicks', 'ctr' => 'CTR', 'position' => 'Position', 'latest' => 'reported until',
             'phrases_note' => 'Phrases, impressions and positions are reported by the search engines themselves (Google Search Console and Yandex Webmaster), two or three days late.',
             'no_phrases' => 'The search engines have reported no phrases for this period yet.',
             'd_medium' => 'Ad channels', 'd_term' => 'Ad keywords', 'd_content' => 'Ads',
             'd_page' => 'Pages', 'd_entry' => 'Entry pages', 'd_exit' => 'Exit pages', 'd_source_name' => 'Sources', 'd_source' => 'Kinds of source',
-            'd_referrer' => 'Referring sites', 'd_campaign' => 'Campaigns', 'd_search' => 'Site search', 'd_lead' => 'Leads by page',
+            'd_referrer' => 'Referring sites', 'd_campaign' => 'Campaigns', 'd_search' => 'Site search', 'd_search_empty' => 'Searches that found nothing', 'd_lead' => 'Leads by page',
             'd_country' => 'Countries', 'd_device' => 'Devices', 'd_os' => 'Systems', 'd_browser' => 'Browsers', 'd_lang' => 'Languages',
+            'clicked' => 'Clicks', 'clicked_what' => 'What was clicked', 'clicked_where' => 'On which pages', 'times' => 'Times',
+            'clicked_note' => 'What the site asks to count: contacts, forms and whatever its templates mark. Who clicked and what was written in a form is not kept.',
+            'c_phone' => 'Phone', 'c_email' => 'Email', 'c_sms' => 'SMS', 'c_viber' => 'Viber', 'c_telegram' => 'Telegram', 'c_whatsapp' => 'WhatsApp', 'c_signal' => 'Signal', 'c_messenger' => 'Messenger',
+            'c_form-start' => 'Began to fill in the form', 'c_form-send' => 'Pressed send in the form',
+            'robots' => 'AI robots', 'robots_which' => 'Who reads', 'robots_pages' => 'What they read', 'robot' => 'Robot', 'purpose' => 'Why', 'reads' => 'Reads', 'pages_n' => 'Pages', 'last_day' => 'Last time',
+            'robots_note' => 'Robots are named as they name themselves, which can be forged. They are not among the visits.',
+            'p_train' => 'to train a model', 'p_search' => 'for AI search', 'p_asked' => 'asked by a person',
+            'health' => 'Speed and errors', 'slowest' => 'Slowest pages', 'errors' => 'Server errors', 'answers' => 'Answers', 'average_time' => 'On average', 'longest' => 'Longest', 'slow_n' => 'Over a second',
+            'error_code' => 'Code', 'no_errors' => 'There were no server errors.', 'no_times' => 'The log of this hosting does not tell how long answers take.',
+            'health_note' => 'All answers count, to people and robots. The time includes sending the page to the visitor, so a slow connection adds to it.',
             's_direct' => 'Direct', 's_search' => 'Search', 's_social' => 'Social networks', 's_ai' => 'AI assistants', 's_website' => 'Websites', 's_campaign' => 'Ads and mailings',
             'v_desktop' => 'Desktop', 'v_smartphone' => 'Smartphone', 'v_tablet' => 'Tablet',
         ],
@@ -89,6 +109,11 @@ final class Words
             case 'source_name':
                 [$kind, $name] = array_pad(explode('|', $value, 2), 2, '');
                 return $name === '' ? $this('s_' . $kind) : $name . ' · ' . mb_strtolower($this('s_' . $kind));
+            case 'click':
+                // a name of clicks.js (phone, form-send:contact) in words; a name a template gives as it is
+                [$name, $form] = array_pad(explode(':', $value, 2), 2, '');
+                $word = $this('c_' . $name);
+                return $word === 'c_' . $name ? $value : $word . ($form === '' ? '' : ': ' . $form);
             case 'device':
                 return $this('v_' . $value);
             case 'country':
@@ -100,6 +125,13 @@ final class Words
             default:
                 return $value;
         }
+    }
+
+    /** Milliseconds as a reader sees them: 85 ms, 1.2 s. */
+    public function time(int $ms): string
+    {
+        [$s, $unit] = $this->lang === 'ru' ? [',', ['мс', 'с']] : ['.', ['ms', 's']];
+        return $ms < 1000 ? $ms . "\u{202F}" . $unit[0] : number_format($ms / 1000, 1, $s, '') . "\u{202F}" . $unit[1];
     }
 
     public static function flag(string $country): string

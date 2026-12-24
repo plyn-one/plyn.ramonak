@@ -1,0 +1,27 @@
+{% extends 'layout.twig' %}
+{# a page of tables: tables = [{title, heads, rows: [{value, link?, note?, cells}], empty}] #}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}
+<h1>{{ title }}</h1>
+<p class="note">{{ note }}</p>
+{% for t in tables %}
+<section>
+  <h2>{{ t.title }}</h2>
+  {% if t.rows is empty %}
+  <p class="empty">{{ t.empty }}</p>
+  {% else %}
+  <table>
+    <thead><tr>{% for h in t.heads %}<th scope="col"{% if not loop.first %} class="n"{% endif %}>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in t.rows %}
+      <tr>
+        <th scope="row">{% if r.link|default('') %}<a href="{{ r.link }}" rel="noopener noreferrer" target="_blank">{{ r.value }}</a>{% else %}{{ r.value }}{% endif %}{% if r.note|default('') %} <small>{{ r.note }}</small>{% endif %}</th>
+        {% for c in r.cells %}<td class="n">{{ c }}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

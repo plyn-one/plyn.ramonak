@@ -55,7 +55,7 @@ final class StatsTest extends TestCase
         exec('rm -rf ' . escapeshellarg($this->dir));
     }
 
-    private function line(int $at, string $uri, string $ip, string $agent, array $headers = [], int $status = 200, string $method = 'GET', string $host = 'example.test'): string
+    private function line(int $at, string $uri, string $ip, string $agent, array $headers = [], int $status = 200, string $method = 'GET', string $host = 'example.test', ?float $duration = null): string
     {
         $h = ['User-Agent' => [$agent]];
         foreach ($headers as $k => $v) {
@@ -63,7 +63,7 @@ final class StatsTest extends TestCase
         }
         return json_encode(['level' => 'info', 'ts' => (new \DateTimeImmutable('@' . $at))->setTimezone(new \DateTimeZone('Europe/Warsaw'))->format('Y-m-d\TH:i:s.vO'),
             'request' => ['client_ip' => $ip, 'proto' => 'HTTP/2.0', 'method' => $method, 'host' => $host, 'uri' => $uri, 'headers' => $h],
-            'size' => 100, 'status' => $status], JSON_UNESCAPED_SLASHES) . "\n";
+            'size' => 100, 'status' => $status] + ($duration === null ? [] : ['duration' => $duration]), JSON_UNESCAPED_SLASHES) . "\n";
     }
 
     private function write(string ...$lines): void
@@ -319,6 +319,101 @@ final class StatsTest extends TestCase
         $this->assertSame([['адвокат интерпол', 60], ['экстрадиция', 5]], array_map(fn ($r) => [$r['value'], $r['impressions']], $rows));
         $this->expectException(OperationError::class);
         $put('google', [], new Actor('m-1', 'trusted', 'claude'));
+    }
+
+    public function testClicksAreCountedWithTheVisitTheyWereMadeIn(): void
+    {
+        $t = $this->t0;
+        $lang = ['Accept-Language' => 'en-US,en;q=0.9', 'Referer' => 'https://yandex.ru/'];
+        $click = fn (int $at, string $query, string $ip = '198.51.0.0', int $status = 204) => $this->line($at, '/_ramonak/click?' . $query, $ip, self::CHROME, [], $status, 'POST');
+        $lead = $this->send($t + 200, true);
+        $this->write(
+            $this->line($t, '/en/contacts', '198.51.0.0', self::CHROME, $lang),
+            $click($t + 60, 'n=phone&p=%2Fen%2Fcontacts'),
+            $click($t + 61, 'n=phone&p=%2Fen%2Fcontacts'),
+            $click($t + 90, 'n=form-send%3Acontact&p=%2Fen%2Fcontacts'),
+            $this->line($t + 200, '/_ramonak/form/contact', '198.51.0.0', self::CHROME, $lang, 303, 'POST'),
+            // refused by the engine, of a name that is none, and of someone who opened no page
+            $click($t + 91, 'n=email&p=%2Fen', '198.51.0.0', 400),
+            $click($t + 92, 'n=%3Cb%3E&p=%2Fen'),
+            $click($t + 93, 'n=email&p=%2Fen', '203.0.0.0'),
+            // one page and a click hours later: the same visit, and not a bounce
+            $this->line($t, '/en', '192.0.0.0', self::CHROME, $lang),
+            $click($t + 3 * 3600, 'n=email&p=%2Fen', '192.0.0.0'),
+            // one page and gone
+            $this->line($t, '/en', '192.0.2.0', self::CHROME, $lang),
+        );
+        $this->k->collectStats();
+        $all = ['from' => '2000-01-01'];
+        $total = $this->op('stats.summary', $all)['total'];
+        $this->assertSame([3, 4, 1], [$total['visits'], $total['clicks'], $total['leads']]);
+        $this->assertEqualsWithDelta(1 / 3, $total['bounce_rate'], 0.001);
+        $this->assertEqualsWithDelta(1 / 3, $total['lead_rate'], 0.001);
+        $of = fn (string $dimension) => array_map(fn ($r) => [$r['value'], $r['clicks'], $r['visits']], $this->op('stats.breakdown', ['dimension' => $dimension] + $all)['rows']);
+        $this->assertSame(['phone', 2, 1], $of('click')[0]);
+        $this->assertEqualsCanonicalizing([['phone', 2, 1], ['form-send:contact', 1, 1], ['email', 1, 1]], $of('click'));
+        $this->assertContains(['phone|/en/contacts', 2, 1], $of('click_page'));
+        $source = $this->op('stats.breakdown', ['dimension' => 'source_name'] + $all)['rows'][0];
+        $this->assertSame(['search|Yandex', 3, 0.333], [$source['value'], $source['visits'], $source['lead_rate']]);
+        $visit = array_values(array_filter($this->op('stats.visits', $all)['visits'], fn ($v) => $v['leads'] === 1))[0];
+        $this->assertSame(['page', 'click', 'click', 'click', 'lead'], array_column($visit['requests'], 'kind'));
+
+        $ask = fn (string $method, string $query) => $this->k->handle(new Request($method, 'example.test', '/_ramonak/click', $query, [], '', true, '198.51.0.0'))->status;
+        $this->assertSame([204, 400, 400, 400], [$ask('POST', 'n=phone&p=/en'), $ask('GET', 'n=phone&p=/en'), $ask('POST', 'n=<b>'), $ask('POST', '')]);
+
+        $this->k->db->exec('UPDATE stat_visit SET started_at = 1, ended_at = 1');
+        $this->k->stats->expire();
+        $this->assertSame(0, (int) $this->k->db->value('SELECT COUNT(*) FROM stat_click'));
+    }
+
+    public function testSearchesOfTheSiteThatFoundNothingAreTold(): void
+    {
+        $lang = ['Accept-Language' => 'en-US,en;q=0.9'];
+        foreach (['zzyzx quux', 'only a robot asked this'] as $q) {
+            $this->k->handle(new Request('GET', 'example.test', '/en/search', 'q=' . urlencode($q), [], '', true, '198.51.0.0'));
+        }
+        // as old as the collector takes, just after the search answered
+        $this->k->db->exec('UPDATE stat_nothing SET at = ?', [$this->t0]);
+        $this->write(
+            $this->line($this->t0, '/en/search?q=zzyzx+quux', '198.51.0.0', self::CHROME, $lang),
+            $this->line($this->t0 + 5, '/en/search?q=contacts', '198.51.0.0', self::CHROME, $lang),
+            $this->line($this->t0 + 6, '/en/search?q=only+a+robot+asked+this', '198.51.0.0', self::BOT, $lang),
+        );
+        $this->k->collectStats();
+        $rows = $this->op('stats.breakdown', ['dimension' => 'search_empty', 'from' => '2000-01-01'])['rows'];
+        $this->assertSame([['zzyzx quux', 1]], array_map(fn ($r) => [$r['value'], $r['visits']], $rows));
+        $requests = $this->op('stats.visits', ['from' => '2000-01-01'])['visits'][0]['requests'];
+        $this->assertSame([0, null], array_map(fn ($r) => $r['found'] ?? null, $requests));
+    }
+
+    public function testPagesReadByAiRobotsSlowPagesAndErrors(): void
+    {
+        $t = $this->t0;
+        $gpt = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)';
+        $asked = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot';
+        $line = fn (int $at, string $uri, string $agent, int $status, ?float $s) => $this->line($at, $uri, '198.51.0.0', $agent, [], $status, 'GET', 'example.test', $s);
+        $this->write(
+            $line($t, '/en', $gpt, 200, 0.1), $line($t + 1, '/en', $gpt, 304, 0.001), $line($t + 2, '/be', $gpt, 200, 0.05), $line($t + 3, '/en', $asked, 200, 1.5),
+            $line($t + 4, '/assets/site.css', $gpt, 200, 9.0), $line($t + 5, '/nowhere', $gpt, 404, 0.01),
+            $line($t + 6, '/en', self::BOT, 500, 0.2), $line($t + 7, '/_ramonak/form/contact', self::CHROME, 503, null),
+        );
+        $this->assertSame(0, $this->k->collectStats()['visits']);
+        $more = $line($t + 8, '/en', self::BOT, 502, 0.2);
+        $this->write($more);
+        $this->k->collectStats();
+
+        $robots = $this->op('stats.robots', ['from' => '2000-01-01']);
+        $day = $this->k->stats->day($t);
+        $this->assertSame([['robot' => 'GPTBot', 'purpose' => 'train', 'requests' => 3, 'pages' => 2, 'last_day' => $day], ['robot' => 'ChatGPT-User', 'purpose' => 'asked', 'requests' => 1, 'pages' => 1, 'last_day' => $day]],
+            array_map(fn ($r) => array_merge(array_flip(['robot', 'purpose', 'requests', 'pages', 'last_day']), $r), $robots['robots']));
+        $this->assertSame(['/en' => 3, '/be' => 1], array_column($robots['pages'], 'requests', 'path'));
+
+        $health = $this->op('stats.health', ['from' => '2000-01-01']);
+        $this->assertSame(['timed' => 3, 'average_ms' => 550, 'slow' => 1, 'errors' => 3], $health['total']);
+        $this->assertSame(['path' => '/en', 'requests' => 2, 'average_ms' => 800, 'max_ms' => 1500, 'slow' => 1], $health['slowest'][0]);
+        $errors = array_column($health['errors'], null, 'path');
+        $this->assertSame([2, 502, $t + 8], [$errors['/en']['errors'], $errors['/en']['last_status'], $errors['/en']['last_at']]);
+        $this->assertSame(1, $errors['/_ramonak/form/contact']['errors']);
     }
 
     public function testReportsCheckTheirInput(): void

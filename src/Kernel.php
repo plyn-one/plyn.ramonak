@@ -316,6 +316,16 @@ final class Kernel
             return new Response(200, (string) file_get_contents(__DIR__ . '/Forms/forms.js'),
                 ['Content-Type' => 'text/javascript; charset=utf-8', 'Cache-Control' => 'public, max-age=604800']);
         }
+        if ($request->path === '/_ramonak/clicks.js') {
+            return new Response(200, (string) file_get_contents(__DIR__ . '/Stats/clicks.js'),
+                ['Content-Type' => 'text/javascript; charset=utf-8', 'Cache-Control' => 'public, max-age=604800']);
+        }
+        if ($request->path === '/_ramonak/click') {
+            // a click a page tells of (clicks.js): answered and forgotten, as the access log keeps the request for Stats\Collect
+            parse_str($request->query, $click);
+            $known = $request->method === 'POST' && is_string($click['n'] ?? null) && preg_match(Stats::CLICK, $click['n']);
+            return new Response($known ? 204 : 400, '', ['Cache-Control' => 'no-store']);
+        }
         if (str_starts_with($request->path, '/_ramonak/form/')) {
             $salt = (string) $this->config->get('forms_salt', hash('sha256', (string) $this->config->require('var_dir') . $site->key));
             return (new Forms($this->db, $this->queue, $salt))->handle($site, $request, substr($request->path, strlen('/_ramonak/form/')));
@@ -433,6 +443,9 @@ final class Kernel
         $q = is_string($values['q'] ?? null) ? (string) $values['q'] : '';
         $page = is_string($values['page'] ?? null) && preg_match('/^[1-9][0-9]{0,4}$/D', $values['page']) ? (int) $values['page'] : 1;
         $found = $this->search->search($site, $lang, $q, $page, (int) (Index::declared($site)['per_page'] ?? 10), $client);
+        if ($found['total'] === 0 && $found['query'] !== '') {
+            $this->stats->searchedInVain($site, $q);
+        }
         $response = Response::html($this->renderer()->searchPage($site, $lang, self::requestQuery($queryString), $found));
         $response->headers['X-Robots-Tag'] = 'noindex, follow';
         $response->headers['Cache-Control'] = 'private, no-cache';

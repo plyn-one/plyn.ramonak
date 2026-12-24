@@ -27,12 +27,16 @@ final class Collect
     private const NOT_MISSING = '~/\.|\.(php\d?|env|bak|old|orig|save|swp|sql|zip|gz|tar|tgz|7z|rar|ya?ml|ini|log|cfg|conf|json|js|mjs|map|css|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|txt|pdf|mp4|webm|mp3)$|(^|/)(wp-|wordpress|phpmyadmin|cgi-bin|actuator)~i';
     private const NOT_PAGES = '~\.(css|js|mjs|map|png|jpe?g|gif|svg|ico|webp|avif|woff2?|ttf|otf|eot|xml|txt|json|webmanifest|pdf|zip|mp4|webm|mp3)$~i';
 
-    /** host ip - - [time] "method uri protocol" status size "referer" "agent", then anything, and Accept-Language where it is logged, the third in quotes */
-    private const COMMON = '~^(\S+) (\S+) \S+ \S+ \[([^]]+)\] "([A-Z]+) ([^"]*) HTTP/[\d.]+" (\d{3}) \S+ "([^"]*)" "([^"]*)"(?:[^"]*"([^"]*)")?~';
+    /** host ip - - [time] "method uri protocol" status size "referer" "agent", then the protocol and the seconds it took, and Accept-Language in quotes, where they are logged */
+    private const COMMON = '~^(\S+) (\S+) \S+ \S+ \[([^]]+)\] "([A-Z]+) ([^"]*) HTTP/[\d.]+" (\d{3}) \S+ "([^"]*)" "([^"]*)"(?: [a-z]+)?(?: (\d+\.\d+))?(?:[^"]*"([^"]*)")?~';
 
     private ?GeoIp $geo;
     /** @var array<string,?Site> */
     private array $hosts = [];
+    /** @var array<string,array<string,int>> what one read adds up of pages' times and errors, by site, day and path */
+    private array $health = [];
+    /** @var array<string,int> and of pages read by the robots of AI services, by site, day, robot and path */
+    private array $robots = [];
     private int $now;
 
     public function __construct(private Db $db, private Sites $sites, private Stats $stats)
@@ -133,8 +137,8 @@ final class Collect
         if (!preg_match(self::COMMON, $raw, $m)) {
             return null;
         }
-        $headers = array_filter(['Referer' => $m[7], 'User-Agent' => $m[8], 'Accept-Language' => $m[9] ?? '-'], fn ($v) => $v !== '-' && $v !== '');
-        return ['ts' => $m[3], 'status' => (int) $m[6], 'request' => ['client_ip' => $m[2], 'method' => $m[4], 'host' => $m[1], 'uri' => $m[5],
+        $headers = array_filter(['Referer' => $m[7], 'User-Agent' => $m[8], 'Accept-Language' => $m[10] ?? '-'], fn ($v) => $v !== '-' && $v !== '');
+        return ['ts' => $m[3], 'status' => (int) $m[6], 'duration' => ($m[9] ?? '') === '' ? null : (float) $m[9], 'request' => ['client_ip' => $m[2], 'method' => $m[4], 'host' => $m[1], 'uri' => $m[5],
             'headers' => array_map(fn ($v) => [$v], $headers)]];
     }
 
@@ -203,6 +207,7 @@ final class Collect
                     $days[$done[0]] = true;
                 }
             }
+            $this->flush();
         });
         $counts['days'] = count($days);
         return $counts;
@@ -232,6 +237,7 @@ final class Collect
             return null;
         }
         $agent = self::header($r, 'User-Agent') ?? '';
+        $this->answered($site, $d, $r, $at, $agent);
         if ((int) ($d['status'] ?? 0) === 404) {
             $this->missing($site, $r, $at, $agent);
             return null;
@@ -244,20 +250,17 @@ final class Collect
         $query = (string) (parse_url($uri, PHP_URL_QUERY) ?? '');
         $method = (string) ($r['method'] ?? '');
         $status = (int) ($d['status'] ?? 0);
+        if ($path === '/_ramonak/click') {
+            return $method === 'POST' && $status === 204 ? $this->click($site, $r, $at, $agent, $query) : null;
+        }
         if (preg_match('~^/_ramonak/form/([a-z0-9_-]{1,64})$~', $path, $m)) {
             if ($method !== 'POST' || $status !== 303) {
                 return null;   // the ticket of a form, asked as its page opens; a form refused
             }
             return $this->form($site, $m[1], $r, $at, $agent);
         }
-        if (!in_array($method, ['GET', 'HEAD'], true) || ($status !== 200 && $status !== 304) || $path === '' || str_starts_with($path, '/_ramonak/')
-            || str_starts_with($path, '/media/') || preg_match(self::NOT_PAGES, $path)) {
+        if (!in_array($method, ['GET', 'HEAD'], true) || ($status !== 200 && $status !== 304) || !$this->page($path)) {
             return null;
-        }
-        foreach ((array) ($this->stats->config['assets'] ?? ['/assets/']) as $prefix) {
-            if (str_starts_with($path, (string) $prefix)) {
-                return null;
-            }
         }
         $human = self::header($r, 'Accept-Language') !== null && trim((string) self::header($r, 'Accept-Language')) !== '';
         foreach ($human ? [] : $loaded[self::key($r)] ?? [] as $t) {
@@ -278,6 +281,101 @@ final class Collect
             $detail = Classify::mask(is_string($q['q'] ?? null) ? $q['q'] : '');
         }
         return $this->hit($site, $r, $at, $agent, $kind, $path, $detail, null, $query, $lang);
+    }
+
+    /** Whether a path is of a page, not of a file, of the engine or of the site's look. */
+    private function page(string $path): bool
+    {
+        if ($path === '' || str_starts_with($path, '/_ramonak/') || str_starts_with($path, '/media/') || preg_match(self::NOT_PAGES, $path)) {
+            return false;
+        }
+        foreach ((array) ($this->stats->config['assets'] ?? ['/assets/']) as $prefix) {
+            if (str_starts_with($path, (string) $prefix)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** How the site answered, to people and robots alike: the time a page took, an error of any address, a page an AI service read. */
+    private function answered(Site $site, array $d, array $r, int $at, string $agent): void
+    {
+        $path = rawurldecode((string) (parse_url((string) ($r['uri'] ?? ''), PHP_URL_PATH) ?? ''));
+        $status = (int) ($d['status'] ?? 0);
+        $shown = in_array($status, [200, 304], true) && ($r['method'] ?? '') === 'GET' && $this->page($path);
+        if ($path === '' || (!$shown && $status < 500)) {
+            return;
+        }
+        $path = mb_substr($path, 0, 191);
+        $of = $site->id . "\n" . $this->stats->day($at) . "\n";
+        if ($shown && ($robot = Classify::ai($agent)) !== null) {
+            $this->robots[$of . $robot . "\n" . $path] = ($this->robots[$of . $robot . "\n" . $path] ?? 0) + 1;
+        }
+        $timed = $status === 200 && is_numeric($d['duration'] ?? null);
+        if (!$timed && $status < 500) {
+            return;
+        }
+        $h = $this->health[$of . $path] ?? ['timed' => 0, 'ms' => 0, 'max_ms' => 0, 'slow' => 0, 'errors' => 0, 'error_at' => 0, 'error_status' => 0];
+        if ($timed) {
+            $ms = (int) round(1000 * (float) $d['duration']);
+            $h = ['timed' => $h['timed'] + 1, 'ms' => $h['ms'] + $ms, 'max_ms' => max($h['max_ms'], $ms), 'slow' => $h['slow'] + ($ms >= Stats::SLOW ? 1 : 0)] + $h;
+        } else {
+            $h = ['errors' => $h['errors'] + 1, 'error_at' => $at, 'error_status' => $status] + $h;
+        }
+        $this->health[$of . $path] = $h;
+    }
+
+    /** What answered() added up in one read, added to what is kept. */
+    private function flush(): void
+    {
+        foreach ($this->health as $k => $h) {
+            [$site, $day, $path] = explode("\n", $k, 3);
+            $added = $this->db->exec('UPDATE stat_health SET timed = timed + ?, ms = ms + ?, max_ms = CASE WHEN max_ms < ? THEN ? ELSE max_ms END, slow = slow + ?, errors = errors + ?,
+                error_status = CASE WHEN error_at <= ? THEN ? ELSE error_status END, error_at = CASE WHEN error_at < ? THEN ? ELSE error_at END WHERE site_id = ? AND day = ? AND path = ?',
+                [$h['timed'], $h['ms'], $h['max_ms'], $h['max_ms'], $h['slow'], $h['errors'], $h['error_at'], $h['error_status'], $h['error_at'], $h['error_at'], (int) $site, $day, $path]);
+            if ($added === 0) {
+                $this->db->exec('INSERT INTO stat_health (site_id, day, path, timed, ms, max_ms, slow, errors, error_at, error_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [(int) $site, $day, $path, $h['timed'], $h['ms'], $h['max_ms'], $h['slow'], $h['errors'], $h['error_at'], $h['error_status']]);
+            }
+        }
+        foreach ($this->robots as $k => $times) {
+            [$site, $day, $robot, $path] = explode("\n", $k, 4);
+            if ($this->db->exec('UPDATE stat_robot SET times = times + ? WHERE site_id = ? AND day = ? AND robot = ? AND path = ?', [$times, (int) $site, $day, $robot, $path]) === 0) {
+                $this->db->exec('INSERT INTO stat_robot (site_id, day, robot, path, times) VALUES (?, ?, ?, ?, ?)', [(int) $site, $day, $robot, $path, $times]);
+            }
+        }
+        $this->health = $this->robots = [];
+    }
+
+    /**
+     * A click the page told of (clicks.js), kept with the visit it was made in: also hours after its last page, as a page
+     * may be read long before its phone number is touched. Without a visit it is not a person's the statistics know.
+     * @return array{0:string,1:bool}|null
+     */
+    private function click(Site $site, array $r, int $at, string $agent, string $query): ?array
+    {
+        parse_str($query, $q);
+        $name = is_string($q['n'] ?? null) ? $q['n'] : '';
+        $path = is_string($q['p'] ?? null) ? $q['p'] : '';
+        if (!preg_match(Stats::CLICK, $name) || !str_starts_with($path, '/')) {
+            return null;
+        }
+        $visit = $this->db->one('SELECT id, day, ended_at FROM stat_visit WHERE site_id = ? AND client = ? AND ended_at >= ? AND started_at <= ? ORDER BY ended_at DESC LIMIT 1',
+            [$site->id, $this->client($site, $r, $agent), $at - 12 * 3600, $at + 5]);
+        if ($visit === null) {
+            return null;
+        }
+        $this->db->insert('INSERT INTO stat_click (visit_id, at, name, path) VALUES (?, ?, ?, ?)', [$visit['id'], $at, $name, mb_substr(rawurldecode($path), 0, 191)]);
+        if ($at > (int) $visit['ended_at'] && $at - (int) $visit['ended_at'] <= Stats::SESSION) {
+            $this->db->exec('UPDATE stat_visit SET ended_at = ? WHERE id = ?', [$at, $visit['id']]);
+        }
+        $this->stats->touch($site->id, (string) $visit['day']);
+        return [(string) $visit['day'], false];
+    }
+
+    private function client(Site $site, array $r, string $agent): string
+    {
+        return hash_hmac('sha256', $site->id . "\n" . (string) ($r['client_ip'] ?? '') . "\n" . $agent, $this->stats->salt);
     }
 
     /**
@@ -325,7 +423,7 @@ final class Collect
     private function hit(Site $site, array $r, int $at, string $agent, string $kind, string $path, string $detail, ?int $entry, string $query, string $lang): array
     {
         $ip = (string) ($r['client_ip'] ?? '');
-        $client = hash_hmac('sha256', $site->id . "\n" . $ip . "\n" . $agent, $this->stats->salt);
+        $client = $this->client($site, $r, $agent);
         $visit = $this->db->one('SELECT id, day FROM stat_visit WHERE site_id = ? AND client = ? AND ended_at >= ? AND started_at <= ? ORDER BY ended_at DESC LIMIT 1',
             [$site->id, $client, $at - Stats::SESSION, $at + 5]);
         $page = $kind === 'page' || $kind === 'search';
@@ -357,8 +455,9 @@ final class Collect
                     mb_substr($source['medium'] ?? '', 0, 100), mb_substr($source['term'] ?? '', 0, 191), mb_substr($source['content'] ?? '', 0, 191), $acquisitionJson]);
             $visit = ['id' => $id, 'day' => $day];
         }
-        $this->db->insert('INSERT INTO stat_hit (visit_id, at, kind, path, detail, entry_id, acquisition) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [$visit['id'], $at, $kind, mb_substr($path, 0, 191), mb_substr($detail, 0, 191), $entry, $arrival]);
+        $vain = $kind === 'search' && $detail !== '' && $this->stats->foundNothing($site, $detail, $at) ? 1 : 0;
+        $this->db->insert('INSERT INTO stat_hit (visit_id, at, kind, path, detail, entry_id, acquisition, vain) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [$visit['id'], $at, $kind, mb_substr($path, 0, 191), mb_substr($detail, 0, 191), $entry, $arrival, $vain]);
         if ($page) {
             $this->db->exec("UPDATE stat_visit SET pages = pages + 1, ended_at = ?, last_page = ?, entry_page = CASE WHEN entry_page = '' THEN ? ELSE entry_page END,
                 lang = CASE WHEN lang = '' THEN ? ELSE lang END WHERE id = ?", [$at, mb_substr($path, 0, 191), mb_substr($path, 0, 191), $lang, $visit['id']]);

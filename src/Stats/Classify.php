@@ -20,6 +20,21 @@ final class Classify
         . 'feedfetcher|mediapartners|adsbot|ahrefs|semrush|mj12|dotbot|petalbot|bytespider|gptbot|chatgpt-user|claude|anthropic|perplexity|ccbot|'
         . 'amazonbot|applebot|duckduckbot|baiduspider|sogou|exabot|seznambot|qwantify|archive\.org|ia_archiver|validator|^$~i';
 
+    /**
+     * The robots of AI services by the name they give: [name, why it reads]: train (pages for a model), search (an index
+     * its answers cite) or asked (a person asked the assistant, which opened the page at once). A name can be borrowed.
+     */
+    private const AI = [
+        '~OAI-SearchBot~i' => ['OAI-SearchBot', 'search'], '~ChatGPT-User~i' => ['ChatGPT-User', 'asked'], '~GPTBot~i' => ['GPTBot', 'train'],
+        '~Claude-SearchBot~i' => ['Claude-SearchBot', 'search'], '~Claude-User~i' => ['Claude-User', 'asked'], '~ClaudeBot|anthropic-ai|Claude-Web~i' => ['ClaudeBot', 'train'],
+        '~Perplexity-User~i' => ['Perplexity-User', 'asked'], '~PerplexityBot~i' => ['PerplexityBot', 'search'],
+        '~MistralAI-User~i' => ['MistralAI-User', 'asked'], '~DuckAssistBot~i' => ['DuckAssistBot', 'search'],
+        '~Google-CloudVertexBot~i' => ['Google-CloudVertexBot', 'search'], '~GoogleOther~i' => ['GoogleOther', 'train'],
+        '~meta-externalagent~i' => ['Meta-ExternalAgent', 'train'], '~meta-externalfetcher~i' => ['Meta-ExternalFetcher', 'asked'],
+        '~Amazonbot~i' => ['Amazonbot', 'train'], '~Bytespider~i' => ['Bytespider', 'train'], '~CCBot~i' => ['CCBot', 'train'],
+        '~cohere-ai|cohere-training~i' => ['Cohere', 'train'], '~DeepSeekBot~i' => ['DeepSeekBot', 'train'],
+    ];
+
     /** host pattern => [kind, name]: the first that matches, so a more particular host comes before a general one */
     private const SOURCES = [
         '~(^|\.)gemini\.google\.~' => ['ai', 'Gemini'],
@@ -60,7 +75,24 @@ final class Classify
 
     public static function robot(string $agent): bool
     {
-        return (bool) preg_match(self::ROBOT, $agent);
+        return preg_match(self::ROBOT, $agent) === 1 || self::ai($agent) !== null;
+    }
+
+    /** The name of the AI service's robot an agent is, or null. */
+    public static function ai(string $agent): ?string
+    {
+        foreach (self::AI as $pattern => [$name]) {
+            if (preg_match($pattern, $agent)) {
+                return $name;
+            }
+        }
+        return null;
+    }
+
+    /** Why a robot of ai() reads pages: train, search or asked; '' for a name no longer listed. */
+    public static function aiPurpose(string $robot): string
+    {
+        return array_column(self::AI, 1, 0)[$robot] ?? '';
     }
 
     /** @return array{device:string,os:string,browser:string} */

@@ -26,7 +26,7 @@ final class Vynik
     public const LIFETIME = 400 * 86400;
     /** address => dimension of the report */
     public const REPORTS = ['pages' => 'page', 'entry' => 'entry', 'exit' => 'exit', 'sources' => 'source_name', 'kinds' => 'source',
-        'referrers' => 'referrer', 'campaigns' => 'campaign', 'search' => 'search', 'leads' => 'lead', 'countries' => 'country',
+        'referrers' => 'referrer', 'campaigns' => 'campaign', 'search' => 'search', 'search-empty' => 'search_empty', 'leads' => 'lead', 'countries' => 'country',
         'devices' => 'device', 'systems' => 'os', 'browsers' => 'browser', 'languages' => 'lang', 'mediums' => 'medium', 'ad-terms' => 'term', 'ads' => 'content'];
     private const POLICY = "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
@@ -100,6 +100,9 @@ final class Vynik
                 $slug === '' => $this->overview($site, $words, $period),
                 $slug === 'visits' => $this->journal($site, $words, $period, (int) ($q['before'] ?? 0)),
                 $slug === 'phrases' => $this->phrasesPage($site, $words, $period, is_string($q['by'] ?? null) ? $q['by'] : ''),
+                $slug === 'clicks' => $this->clicksPage($site, $words, $period),
+                $slug === 'ai-robots' => $this->robotsPage($site, $words, $period),
+                $slug === 'health' => $this->healthPage($site, $words, $period),
                 isset(self::REPORTS[$slug]) => $this->report($site, $words, $period, $slug),
                 default => null,
             };
@@ -174,6 +177,9 @@ final class Vynik
         $menu = [['href' => '/', 'title' => $words('overview'), 'here' => $here === '']];
         $menu[] = ['href' => '/visits', 'title' => $words('journal'), 'here' => $here === 'visits'];
         $menu[] = ['href' => '/phrases', 'title' => $words('phrases'), 'here' => $here === 'phrases'];
+        foreach (['clicks' => 'clicked', 'ai-robots' => 'robots', 'health' => 'health'] as $slug => $word) {
+            $menu[] = ['href' => '/' . $slug, 'title' => $words($word), 'here' => $here === $slug];
+        }
         foreach (self::REPORTS as $slug => $dimension) {
             $menu[] = ['href' => '/' . $slug, 'title' => $words('d_' . $dimension), 'here' => $here === $slug];
         }
@@ -194,7 +200,8 @@ final class Vynik
         $summary = $this->stats->summary($site, ['from' => $period['from'], 'to' => $period['to']]);
         $t = $summary['total'];
         $totals = [['title' => $words('visits'), 'value' => self::n($t['visits'])], ['title' => $words('pages'), 'value' => self::n($t['pages'])],
-            ['title' => $words('leads'), 'value' => self::n($t['leads'])], ['title' => $words('bounce_rate'), 'value' => self::percent($t['bounce_rate'])],
+            ['title' => $words('leads'), 'value' => self::n($t['leads'])], ['title' => $words('lead_rate'), 'value' => self::percent($t['lead_rate'])],
+            ['title' => $words('bounce_rate'), 'value' => self::percent($t['bounce_rate'])],
             ['title' => $words('average'), 'value' => self::duration($t['average_seconds'])]];
         $days = array_map(fn ($d) => ['label' => self::date($d['day'], false), 'value' => $d['visits'], 'mark' => $d['leads'],
             'title' => self::date($d['day']) . ': ' . $words('visits') . ' ' . $d['visits'] . ', ' . $words('pages') . ' ' . $d['pages'] . ', ' . $words('leads') . ' ' . $d['leads']], $summary['days']);
@@ -231,7 +238,7 @@ final class Vynik
         return array_map(fn ($r) => ['value' => $words->value($dimension, $r['value']),
             'link' => in_array($dimension, ['page', 'entry', 'exit', 'lead'], true) && str_starts_with($r['value'], '/') ? $site->url($r['value']) : null,
             'visits' => self::n($r['visits']), 'pages' => self::n($r['pages']), 'leads' => self::n($r['leads']),
-            'bounce_rate' => self::percent($r['bounce_rate']), 'average' => self::duration($r['average_seconds']),
+            'lead_rate' => self::percent($r['lead_rate']), 'bounce_rate' => self::percent($r['bounce_rate']), 'average' => self::duration($r['average_seconds']),
             'share' => $total > 0 ? round(min(1, $r['visits'] / $total), 3) : 0], $rows);
     }
 
@@ -247,7 +254,8 @@ final class Vynik
             'referrer' => $v['referrer'], 'campaign' => implode(' · ', array_filter([$v['campaign'], $v['term']])), 'lang' => $v['lang'], 'pages' => $v['pages'], 'leads' => $v['leads'],
             'duration' => self::duration($v['ended_at'] - $v['started_at']),
             'requests' => array_map(fn ($h) => ['at' => $time($h['at'], 'H:i:s'), 'path' => $h['path'], 'link' => $site->url($h['path']),
-                'note' => match ($h['kind']) { 'lead' => $words('lead'), 'search' => $words('search_kind') . ': ' . ($h['detail'] ?? ''), default => '' }], $v['requests']),
+                'note' => match ($h['kind']) { 'lead' => $words('lead'), 'click' => $words('click_kind') . ': ' . $words->value('click', $h['detail'] ?? ''),
+                    'search' => $words('search_kind') . ': ' . ($h['detail'] ?? '') . (isset($h['found']) ? ' (' . $words('nothing_found') . ')' : ''), default => '' }], $v['requests']),
         ], $found['visits']);
         $more = $found['more'] === null ? null : '/visits?' . http_build_query(['before' => $found['more']['before']] + ($period['query'] === '' ? [] : self::query($period['query'])));
         return $this->page('visits.twig', $this->context($site, $words, $period, 'visits') + ['visits' => $visits, 'more' => $more]);
@@ -271,6 +279,54 @@ final class Vynik
         return $this->page('phrases.twig', $this->context($site, $words, $period, 'phrases') + ['by' => $by, 'phrases' => $this->phraseRows($site, $period, $by, 500),
             'tabs' => [['href' => '/phrases?by=phrase' . $q, 'title' => $words('by_phrase'), 'here' => $by === 'phrase'],
                 ['href' => '/phrases?by=page' . $q, 'title' => $words('by_page'), 'here' => $by === 'page']]]);
+    }
+
+    private function clicksPage(Site $site, Words $words, array $period): Response
+    {
+        $rows = fn (string $dimension) => $this->stats->breakdown($site, ['dimension' => $dimension, 'from' => $period['from'], 'to' => $period['to'], 'limit' => 500])['rows'];
+        $figures = fn (array $r) => [self::n($r['clicks']), self::n($r['visits']), self::percent($r['lead_rate'])];
+        $heads = [$words('times'), $words('visits'), $words('lead_rate')];
+        return $this->tables($site, $words, $period, 'clicks', 'clicked', [
+            ['title' => $words('clicked_what'), 'heads' => [$words('value'), ...$heads], 'empty' => $words('nothing'),
+                'rows' => array_map(fn ($r) => ['value' => $words->value('click', $r['value']), 'cells' => $figures($r)], $rows('click'))],
+            ['title' => $words('clicked_where'), 'heads' => [$words('page'), ...$heads], 'empty' => $words('nothing'),
+                'rows' => array_map(function ($r) use ($site, $words, $figures) {
+                    [$name, $path] = array_pad(explode('|', $r['value'], 2), 2, '');
+                    return ['value' => $path, 'link' => $site->url($path), 'note' => $words->value('click', $name), 'cells' => $figures($r)];
+                }, $rows('click_page'))],
+        ]);
+    }
+
+    private function robotsPage(Site $site, Words $words, array $period): Response
+    {
+        $found = $this->stats->robots($site, ['from' => $period['from'], 'to' => $period['to'], 'limit' => 500]);
+        return $this->tables($site, $words, $period, 'ai-robots', 'robots', [
+            ['title' => $words('robots_which'), 'heads' => [$words('robot'), $words('reads'), $words('pages_n'), $words('last_day')], 'empty' => $words('nothing'),
+                'rows' => array_map(fn ($r) => ['value' => $r['robot'], 'note' => $r['purpose'] === '' ? '' : $words('p_' . $r['purpose']),
+                    'cells' => [self::n($r['requests']), self::n($r['pages']), self::date($r['last_day'])]], $found['robots'])],
+            ['title' => $words('robots_pages'), 'heads' => [$words('page'), $words('reads')], 'empty' => $words('nothing'),
+                'rows' => array_map(fn ($r) => ['value' => $r['path'], 'link' => $site->url($r['path']), 'note' => implode(', ', $r['robots']), 'cells' => [self::n($r['requests'])]], $found['pages'])],
+        ]);
+    }
+
+    private function healthPage(Site $site, Words $words, array $period): Response
+    {
+        $found = $this->stats->health($site, ['from' => $period['from'], 'to' => $period['to'], 'limit' => 100]);
+        $zone = $this->stats->zone();
+        return $this->tables($site, $words, $period, 'health', 'health', [
+            ['title' => $words('errors'), 'heads' => [$words('page'), $words('times'), $words('error_code'), $words('last_day')], 'empty' => $words('no_errors'),
+                'rows' => array_map(fn ($r) => ['value' => $r['path'], 'link' => $site->url($r['path']), 'cells' => [self::n($r['errors']), (string) $r['last_status'],
+                    (new \DateTimeImmutable('@' . $r['last_at']))->setTimezone($zone)->format('d.m.Y H:i')]], $found['errors'])],
+            ['title' => $words('slowest'), 'heads' => [$words('page'), $words('average_time'), $words('longest'), $words('slow_n'), $words('answers')], 'empty' => $words('no_times'),
+                'rows' => array_map(fn ($r) => ['value' => $r['path'], 'link' => $site->url($r['path']),
+                    'cells' => [$words->time($r['average_ms']), $words->time($r['max_ms']), self::n($r['slow']), self::n($r['requests'])]], $found['slowest'])],
+        ]);
+    }
+
+    /** A page of tables: each {title, heads, rows: [{value, link?, note?, cells}], empty: what it says without rows}. */
+    private function tables(Site $site, Words $words, array $period, string $slug, string $word, array $tables): Response
+    {
+        return $this->page('tables.twig', $this->context($site, $words, $period, $slug) + ['title' => $words($word), 'note' => $words($word . '_note'), 'tables' => $tables]);
     }
 
     private function page(string $template, array $context, int $status = 200): Response

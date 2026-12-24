@@ -134,7 +134,7 @@ final class VynikTest extends TestCase
         $this->assertStringContainsString('https://example.test/en', $visits->body);
         $this->assertStringContainsString('Поисковые фразы', $home->body);
         $this->assertSame(200, $this->get('/phrases', 'by=page', $cookie)->status);
-        foreach (array_keys(Vynik::REPORTS) as $slug) {
+        foreach ([...array_keys(Vynik::REPORTS), 'clicks', 'ai-robots', 'health'] as $slug) {
             $this->assertSame(200, $this->get('/' . $slug, 'from=2000-01-01&to=2099-12-31', $cookie)->status, $slug);
         }
         $this->assertSame(404, $this->get('/nowhere', '', $cookie)->status);

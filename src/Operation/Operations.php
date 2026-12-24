@@ -53,6 +53,8 @@ final class Operations
         'stats.breakdown' => ['staff', 'statsBreakdown', false],
         'stats.visits' => ['staff', 'statsVisits', false],
         'stats.phrases' => ['staff', 'statsPhrases', false],
+        'stats.robots' => ['staff', 'statsRobots', false],
+        'stats.health' => ['staff', 'statsHealth', false],
         'stats.phrases_put' => ['administrator', 'statsPhrasesPut', true],
         'vynik.sessions' => ['administrator', 'vynikSessions', false],
         'vynik.revoke' => ['administrator', 'vynikRevoke', true],
@@ -629,7 +631,7 @@ final class Operations
         return $this->stats()->summary($site, $input);
     }
 
-    /** A period by one dimension: source, source_name, referrer, campaign, country, device, os, browser, lang, entry, exit, page, search, lead. */
+    /** A period by one dimension: source, source_name, referrer, campaign, country, device, os, browser, lang, entry, exit, page, search, search_empty (found nothing), lead, click, click_page. */
     private function statsBreakdown(Site $site, Actor $actor, array $input): array
     {
         return $this->stats()->breakdown($site, $input);
@@ -645,6 +647,18 @@ final class Operations
     private function statsPhrases(Site $site, Actor $actor, array $input): array
     {
         return $this->stats()->phrases($site, $input);
+    }
+
+    /** The pages the robots of AI services read in a period, by robot and by page. */
+    private function statsRobots(Site $site, Actor $actor, array $input): array
+    {
+        return $this->stats()->robots($site, $input);
+    }
+
+    /** The slowest pages of a period and the addresses that answered an error of the server. */
+    private function statsHealth(Site $site, Actor $actor, array $input): array
+    {
+        return $this->stats()->health($site, $input);
     }
 
     /** What a search engine reports of the site's phrases for some days, brought by Klucnik: {engine, from, to, rows}. */

@@ -101,7 +101,7 @@ operations serve agents, a later administration interface and an API; none of th
 First slice: `site.status`, `content.list`, `content.read`, `content.save` (a new version), `publication.publish`,
 `publication.rollback`, `review.add`, `route.set`, `redirect.set`, `redirect.import`, `redirect.delete`, `content.delete`, `media.add`, `translation.request`,
 `form.list`, `form.delete`, `form.release`, `form.discard`, `cache.purge`, `job.list`, `stats.summary`, `stats.breakdown`,
-`stats.visits`.
+`stats.visits`, `stats.robots`, `stats.health`.
 
 Forms: a site declares its forms in `site.json` under `forms` (fields with type, limit and label per language, the
 addresses to notify, a trap field for robots). A form posts to `/_ramonak/form/<name>` from the site's own pages; the entry
@@ -128,6 +128,20 @@ and holds no doubt of it: `form.release` makes a held one a lead on the day it w
 site by come from the search engines themselves: the frame's Klucnik brings them every day from Google Search Console
 and Yandex Webmaster (`stats.phrases_put`, the days it brings replacing those kept, `stat_phrase`), and `stats.phrases`
 reads them by phrase or by page. A visit from an ad keeps its tags: campaign, medium, term (its keyword) and content.
+
+Every sum of a day also keeps the visits with a lead (`lead_rate`, so each source, country or page tells how often it brings
+one). A search of the site that found nothing is noted as it is answered (`stat_nothing`, two days) and told once the log
+shows a person asked it: the dimension `search_empty`. Of all requests, robots' too, `stats.robots` tells which pages the
+robots of AI services read (`stat_robot`), and `stats.health` the slowest pages, where the log tells how long an answer took
+(Caddy's `duration`, or the seconds after the agent in the common format), and the answers of 500 and above (`stat_health`).
+
+Clicks are counted only where a site asks: `"clicks": true` in site.json for its links to a phone, mail or messenger
+(`phone`, `email`, `sms`, `telegram`, `whatsapp`, `viber`, `signal`, `messenger`) and its forms (`form-start:<form>`,
+`form-send:<form>`), and `data-click="<name>"` on any element of a template or a page, without that setting too: the name
+is of a-z, 0-9, `-`, `_` and `:`, and with it a link counts under that name instead of its own. Such pages get
+`/_ramonak/clicks.js`, which asks `/_ramonak/click?n=<name>&p=<page>` and keeps nothing in the browser; the engine answers
+204 and writes nothing, as the access log keeps the request, and the collector joins it to the visit (`stat_click`,
+dimensions `click` and `click_page`). A visit with a click is not a bounce.
 
 vynik: the same statistics as pages for people at `vynik.<domain of a site>` (`src/Vynik`, `templates/vynik`), drawn on
 the server with no script. A person enters with a pass from the owner's Klucnik (config `vynik`: `klucnik`, or `sites.<site

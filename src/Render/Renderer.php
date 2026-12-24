@@ -131,15 +131,29 @@ final class Renderer
             $html = $this->firstPaint->rewrite($html);
         }
         // a page with a form of the engine asks for its ticket as it opens (forms.js; the form works without it, held)
-        if (str_contains($html, 'action="/_ramonak/form/') && !str_contains($html, '/_ramonak/forms.js') && ($at = strripos($html, '</body>')) !== false) {
-            $html = substr($html, 0, $at) . '<script src="/_ramonak/forms.js?v=' . substr(hash_file('sha256', dirname(__DIR__) . '/Forms/forms.js') ?: '', 0, 10)
-                . '" defer></script>' . "\n" . substr($html, $at);
+        if (str_contains($html, 'action="/_ramonak/form/')) {
+            $html = self::script($html, '/_ramonak/forms.js', 'Forms/forms.js');
+        }
+        // what the site counts clicks on: contacts and forms where site.json has clicks: true, and what a template marks
+        $contacts = ($site->declaration['clicks'] ?? false) === true;
+        if ($contacts || preg_match('~<[^>]*\sdata-click\s*=~', $html)) {
+            $html = self::script($html, '/_ramonak/clicks.js', 'Stats/clicks.js', $contacts ? ' data-contacts' : '');
         }
         // after everything that changes the head: the hashes are of the styles as they are sent
         if ($this->csp !== null) {
             $html = $this->csp->meta($site, $html);
         }
         return $html;
+    }
+
+    /** A script of the engine at the end of the page, once, its address by its content. */
+    private static function script(string $html, string $path, string $file, string $attributes = ''): string
+    {
+        if (str_contains($html, $path) || ($at = strripos($html, '</body>')) === false) {
+            return $html;
+        }
+        return substr($html, 0, $at) . '<script src="' . $path . '?v=' . substr(hash_file('sha256', dirname(__DIR__) . '/' . $file) ?: '', 0, 10)
+            . '" defer' . $attributes . '></script>' . "\n" . substr($html, $at);
     }
 
     /**
