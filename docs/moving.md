@@ -78,5 +78,6 @@ taken back until its host is given up.
 8. **Back.** Before anything was written on the new host: DNS back and the old cron on. After that, the same move the other
    way, into an empty installation on the old host: the import never writes over one that holds a site.
 
-A database may change its kind on the way (SQLite, MariaDB). PHP and its image libraries may differ: pictures move as they
+A database may change its kind on the way (SQLite, MariaDB). The answers of the search then differ, as each ranks
+in its own way: read those by eye, everything else must be equal. PHP and its image libraries may differ: pictures move as they
 are, only smaller copies are made anew.
