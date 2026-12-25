@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 // The command line of an installation:
+//   host:check                    what this server gives the engine and what it lacks; before an installation too (Host)
 //   migrate                       apply new migrations
 //   site:sync <site>              write a site's row, domains and languages from its site.json
 //   jobs:run [limit]              removes built pages of changed templates, runs due background jobs (cron, every minute),
@@ -32,6 +33,16 @@ declare(strict_types=1);
 //                                 ones, under the lock and log of releases; back by itself if a site stops answering
 //   site:rollback <site> [--by=name]  back to the files the site had before its last deploy
 //   htaccess                      write public/.htaccess from the configuration (and the sites' Content-Security-Policy, config csp)
+if (($argv[1] ?? '') === 'host:check') {
+    foreach (['Host', 'Process', 'Config'] as $class) {
+        require dirname(__DIR__) . '/src/' . $class . '.php';
+    }
+    $installation = basename(dirname(__DIR__, 2)) === 'releases' ? dirname(__DIR__, 3) : dirname(__DIR__, 2);
+    $file = getenv('RAMONAK_CONFIG') ?: $installation . '/shared/config.php';
+    fwrite(STDOUT, json_encode(Ramonak\Host::look($installation, is_file($file) ? Ramonak\Config::load($file) : null),
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+    exit(0);
+}
 require dirname(__DIR__) . '/vendor/autoload.php';
 // a failure no branch below takes is said too: with display_errors off the command would end with no word of why
 set_exception_handler(static function (Throwable $e): void {
