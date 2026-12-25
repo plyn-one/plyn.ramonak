@@ -58,7 +58,9 @@ taken back until its host is given up.
 1. **The new installation, empty.** `releases/<first 12 of the commit>/` with the commit the old one runs, its `vendor/`
    (`composer install --no-dev`) and `RELEASE` with the full commit; `current` linked to it; `shared/config.php` of its own;
    `var/` and the document root's `index.php`, which names the configuration. Then `migrate` and `htaccess`, and nothing
-   else: `site:sync` would make the database no longer empty.
+   else: `site:sync` would make the database no longer empty. Run the commands of this move and the tasks with `umask 022`:
+   where the web server is another user, folders of built pages closed to it are passed over in silence and every page is
+   made anew.
 2. **The configuration is written, not copied.** Of the new host: `database`, the folders (`var_dir`, `sites_dir`,
    `cache_dir`, `media_dir`, `public_dir`), `stats.log` and its `own` addresses, `host_folders`, the paths of `backup`. The
    same as before: `bridge`, `indexnow`, `mail`, `csp`, `security_headers` and the rest, their secrets carried privately,
@@ -84,4 +86,5 @@ are, only smaller copies are made anew, and the icons of a site drawn from its S
 with SVG: compare `host:check` of both hosts first (docs/hosting.md).
 
 Tried between two hosts on 25 December 2026 with made-up content: Linux with PHP 8.5 to FreeBSD with PHP 8.3 and back, 243
-addresses, SQLite on both. Only the five icons differed, for that reason.
+addresses, SQLite on both. Only the five icons differed, for that reason. The same day a real site, 461 addresses, MariaDB
+to SQLite, PHP 8.4 to 8.3: only the three answers of the search differed.

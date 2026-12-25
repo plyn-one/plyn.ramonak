@@ -50,6 +50,8 @@ PHP of the web may not read the folder of the engine.
   [Help](https://www.hostinger.com/support/how-long-hostinger-keeps-website-access-logs/), 25 December 2026.
 - SSH from the plan Premium up.
   [Help](https://www.hostinger.com/support/1583245-how-to-connect-to-a-hosting-plan-via-ssh-in-hostinger/), 25 December 2026.
+- A `favicon.ico` that is no file of the document root is answered 404, though with the icon the engine draws: save that
+  answer there as a file once. Tried 25 December 2026.
 - What an owner pays and until when: the tool `hostinger` of the owner's Klucnik.
 
 ## alwaysdata
