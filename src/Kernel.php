@@ -36,6 +36,7 @@ use Ramonak\Search\Index;
 use Ramonak\Search\Meaning;
 use Ramonak\Search\Mcp;
 use Ramonak\Stats\Collect;
+use Ramonak\Stats\Direct;
 use Ramonak\Stats\Stats;
 use Ramonak\Vynik\Pass;
 use Ramonak\Vynik\Vynik;
@@ -63,8 +64,10 @@ final class Kernel
     public readonly Videos $videos;
     /** the Content-Security-Policy of the sites (config csp, site.json csp) */
     public readonly Csp $csp;
-    /** the statistics of the sites from the web server's access log (config stats) */
+    /** the statistics of the sites, from the web server's access log (config stats) or from their own pages ($direct) */
     public readonly Stats $stats;
+    /** the visits the pages of a site tell of themselves (site.json visits) */
+    public readonly Direct $direct;
     /** @var (\Closure(string):?string)|null a stand-in for fetching a URL (covers of videos), for tests */
     public ?\Closure $fetch = null;
     private ?Renderer $renderer = null;
@@ -99,6 +102,7 @@ final class Kernel
         $this->stats = new Stats($this->db, (array) $config->get('stats', []),
             (string) $config->get('forms_salt', hash('sha256', $var . 'stats')));
         $this->operations->stats = $this->stats;
+        $this->direct = new Direct($this->db, $this->stats, $this->routes, $var);
         $this->videos = new Videos($this->db, $this->queue, fn (string $url): ?string => ($this->fetch ?? self::fetch(...))($url));
         $this->translator = $translator ?? $this->configuredTranslator();
     }
@@ -131,11 +135,14 @@ final class Kernel
 
     /**
      * The statistics brought up to the access log: new visits, the sums of the days they changed and, once a day, visits
-     * past keep_days removed. One run at a time; null when no log is configured or another run holds the lock.
+     * past keep_days removed. One run at a time; null when no log is configured and no site tells its visits itself, or
+     * another run holds the lock.
      */
     public function collectStats(): ?array
     {
-        if (!$this->stats->configured()) {
+        $telling = array_values(array_filter(array_map(fn (string $key) => $this->sites->byKey($key), $this->sites->keys()),
+            fn (?Site $site): bool => $site !== null && Direct::declared($site)));
+        if (!$this->stats->configured() && $telling === []) {
             return null;
         }
         $var = (string) $this->config->require('var_dir');
@@ -144,7 +151,8 @@ final class Kernel
             return null;
         }
         try {
-            $result = (new Collect($this->db, $this->sites, $this->stats))->run();
+            $result = $this->stats->configured() ? (new Collect($this->db, $this->sites, $this->stats))->run() : [];
+            $this->direct->forget($telling);
             $result['days_summed'] = $this->stats->aggregate();
             $mark = $var . '/stats-expired';
             if (!is_file($mark) || filemtime($mark) < time() - 86400) {
@@ -320,15 +328,33 @@ final class Kernel
             return new Response(200, (string) file_get_contents(__DIR__ . '/Stats/clicks.js'),
                 ['Content-Type' => 'text/javascript; charset=utf-8', 'Cache-Control' => 'public, max-age=604800']);
         }
+        if ($request->path === '/_ramonak/seen.js') {
+            return new Response(200, (string) file_get_contents(__DIR__ . '/Stats/seen.js'),
+                ['Content-Type' => 'text/javascript; charset=utf-8', 'Cache-Control' => 'public, max-age=604800']);
+        }
+        if ($request->path === '/_ramonak/seen' && Direct::declared($site)) {
+            return new Response($request->method === 'POST' && $this->direct->seen($site, $request) ? 204 : 400, '', ['Cache-Control' => 'no-store']);
+        }
         if ($request->path === '/_ramonak/click') {
-            // a click a page tells of (clicks.js): answered and forgotten, as the access log keeps the request for Stats\Collect
+            // a click a page tells of (clicks.js): kept at once where the site tells its visits itself, else answered and
+            // forgotten, as the access log keeps the request for Stats\Collect
             parse_str($request->query, $click);
             $known = $request->method === 'POST' && is_string($click['n'] ?? null) && preg_match(Stats::CLICK, $click['n']);
+            if ($known && Direct::declared($site) && is_string($click['p'] ?? null)) {
+                $this->direct->click($site, $request, $click['n'], $click['p']);
+            }
             return new Response($known ? 204 : 400, '', ['Cache-Control' => 'no-store']);
         }
         if (str_starts_with($request->path, '/_ramonak/form/')) {
             $salt = (string) $this->config->get('forms_salt', hash('sha256', (string) $this->config->require('var_dir') . $site->key));
-            return (new Forms($this->db, $this->queue, $salt))->handle($site, $request, substr($request->path, strlen('/_ramonak/form/')));
+            $kept = !Direct::declared($site) ? null : function (string $form, string $page) use ($site, $request): void {
+                try {
+                    $this->direct->lead($site, $request, $form, $page);
+                } catch (\Throwable $e) {
+                    error_log('ramonak: a message was kept, but not counted: ' . $e->getMessage());
+                }
+            };
+            return (new Forms($this->db, $this->queue, $salt, $kept))->handle($site, $request, substr($request->path, strlen('/_ramonak/form/')));
         }
         if ($request->path === '/_ramonak/mcp' && Index::declared($site) !== null) {
             // the site's search as a tool for agents (Model Context Protocol)

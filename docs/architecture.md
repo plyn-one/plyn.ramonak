@@ -144,6 +144,17 @@ is of a-z, 0-9, `-`, `_` and `:`, and with it a link counts under that name inst
 204 and writes nothing, as the access log keeps the request, and the collector joins it to the visit (`stat_click`,
 dimensions `click` and `click_page`). A visit with a click is not a bounce.
 
+A site can count its visits itself instead, whatever the log of its hosting holds, or without one: `"visits": true` in
+site.json. Its pages get `/_ramonak/seen.js`, which tells the site that a page was opened, and on arrival from elsewhere
+the address the visitor came from without its query, the `utm_*` tags and that an ad was clicked (`POST /_ramonak/seen`);
+the engine keeps it at once (`src/Stats/Direct.php`) in the same tables, so every report stays the same. Clicks and
+searches of such a site are kept the same way, and its log then tells only how it answered: robots of AI, speed, errors,
+404s. Of the visitor the country, device, system and browser are kept; not the address, the agent or the click numbers of
+ads. The key that joins the pages of a visit is random and new each day (`var/visit-key`), and the joining hash is removed
+when its day is over, so one person on two days is two visitors. A form sent marks its visit as ended with a message, with
+no link to it and without its exact moment; one held as doubtful is not counted, and released it is mailed, not counted. A
+browser that runs no script is not counted.
+
 vynik: the same statistics as pages for people at `vynik.<domain of a site>` (`src/Vynik`, `templates/vynik`), drawn on
 the server with no script. A person enters with a pass from the owner's Klucnik (config `vynik`: `klucnik`, or `sites.<site
 key>`), which lets them in and knows who may see which site: base64url JSON `{v, site, host, member, name, state, exp}` and

@@ -143,6 +143,10 @@ final class Renderer
         if ($contacts || preg_match('~<[^>]*\sdata-click\s*=~', $html)) {
             $html = self::script($html, '/_ramonak/clicks.js', 'Stats/clicks.js', $contacts ? ' data-contacts' : '');
         }
+        // a site that counts its visits itself, without the access log
+        if (\Ramonak\Stats\Direct::declared($site)) {
+            $html = self::script($html, '/_ramonak/seen.js', 'Stats/seen.js');
+        }
         // after everything that changes the head: the hashes are of the styles as they are sent
         if ($this->csp !== null) {
             $html = $this->csp->meta($site, $html);

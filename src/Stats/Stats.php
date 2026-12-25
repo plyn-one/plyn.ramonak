@@ -8,7 +8,8 @@ use Ramonak\OperationError;
 use Ramonak\Site;
 
 /**
- * The statistics of the sites: visits made from the web server's access log (Collect), what they add up to per day, and
+ * The statistics of the sites: visits made from the web server's access log (Collect) or told by the pages of a site
+ * themselves (Direct), what they add up to per day, and
  * the reports the operations stats.summary, stats.breakdown and stats.visits give agents and people. Configured in
  * shared/config.php under stats: log (the access log; none, no collecting), geoip (a MaxMind DB of countries), timezone
  * (of the days, UTC by default), keep_days (of visits and their requests, 400 by default; the sums of the days stay),
@@ -160,7 +161,7 @@ final class Stats
     public function searchedInVain(Site $site, string $query): void
     {
         $phrase = Classify::mask($query);
-        if ($phrase === '' || !$this->configured()) {
+        if ($phrase === '' || (!$this->configured() && !Direct::declared($site))) {
             return;
         }
         $now = $this->db->now();

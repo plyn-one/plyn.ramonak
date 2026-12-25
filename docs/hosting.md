@@ -46,7 +46,7 @@ PHP of the web may not read the folder of the engine.
 - Tasks are set in its panel (Websites, Manage, Cron Jobs), in UTC; one saved is not edited but made anew.
   [Help](https://www.hostinger.com/support/1583465-how-to-set-up-a-cron-job-at-hostinger/), 25 December 2026.
 - The access log is seen and downloaded only in the panel (Analytics, Access logs), up to seven days back, so the
-  statistics of the engine have nothing to read.
+  statistics of the engine have nothing to read: a site there counts its visits itself (`"visits": true` in site.json).
   [Help](https://www.hostinger.com/support/how-long-hostinger-keeps-website-access-logs/), 25 December 2026.
 - SSH from the plan Premium up.
   [Help](https://www.hostinger.com/support/1583245-how-to-connect-to-a-hosting-plan-via-ssh-in-hostinger/), 25 December 2026.

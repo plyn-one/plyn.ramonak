@@ -33,7 +33,8 @@ final class Forms
     public const MIN_SECONDS = 3;
     public const TICKET_DAYS = 7;
 
-    public function __construct(private Db $db, private Queue $queue, private string $salt) {}
+    /** @param (\Closure(string,string):void)|null $kept told the form and the page of an entry kept and not held, for the statistics */
+    public function __construct(private Db $db, private Queue $queue, private string $salt, private ?\Closure $kept = null) {}
 
     public function handle(Site $site, Request $request, string $name): Response
     {
@@ -79,6 +80,9 @@ final class Forms
                 $this->queue->push('form.notify', ['entry' => $id]);
             }
         });
+        if ($held === null && $this->kept !== null) {
+            ($this->kept)($name, $back);
+        }
         return $to('sent'); // held or not: a robot learns nothing
     }
 

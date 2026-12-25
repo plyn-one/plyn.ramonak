@@ -242,8 +242,8 @@ final class Collect
             $this->missing($site, $r, $at, $agent);
             return null;
         }
-        if (Classify::robot($agent)) {
-            return null;
+        if (Classify::robot($agent) || Direct::declared($site)) {
+            return null;   // a site whose pages tell their visits themselves: of its log only how it answered
         }
         $uri = (string) ($r['uri'] ?? '');
         $path = rawurldecode((string) (parse_url($uri, PHP_URL_PATH) ?? ''));
