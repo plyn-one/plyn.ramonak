@@ -80,4 +80,8 @@ taken back until its host is given up.
 
 A database may change its kind on the way (SQLite, MariaDB). The answers of the search then differ, as each ranks
 in its own way: read those by eye, everything else must be equal. PHP and its image libraries may differ: pictures move as they
-are, only smaller copies are made anew.
+are, only smaller copies are made anew, and the icons of a site drawn from its SVG answer 404 where the host has no Imagick
+with SVG: compare `host:check` of both hosts first (docs/hosting.md).
+
+Tried between two hosts on 25 December 2026 with made-up content: Linux with PHP 8.5 to FreeBSD with PHP 8.3 and back, 243
+addresses, SQLite on both. Only the five icons differed, for that reason.
