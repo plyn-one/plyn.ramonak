@@ -34,6 +34,13 @@ final class HostTest extends TestCase
         $this->assertFalse($lacks($unnamed));
     }
 
+    public function testTheProgramsOfTheBackupAreThoseTheInstallationNames(): void
+    {
+        $restic = fn (string $path) => Host::look(__DIR__, new Config(['backup' => ['restic' => $path]]))['programs']['restic'];
+        $this->assertSame(PHP_BINARY, $restic(PHP_BINARY));
+        $this->assertNull($restic(__DIR__ . '/no-such-restic'));
+    }
+
     /** The command answers with no vendor/ and no configuration, and where the host turns running programs off. */
     public function testTheCommandNeedsNoInstallation(): void
     {
