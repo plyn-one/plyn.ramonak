@@ -1,2 +1,5 @@
 # a server runs bin and public, Composer and PHPUnit read their settings, the test account runs place.test.ts
 outside = ["README.md", "LICENSE", "composer.json", "composer.lock", "phpunit.xml", "place.test.ts", "readings", "bin", "public"]
+
+[directions]
+group = "site"
