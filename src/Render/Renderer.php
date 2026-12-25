@@ -98,7 +98,11 @@ final class Renderer
         $name = self::localize($declared['title'] ?? $site->name($lang), $lang, $site->defaultLanguage);
         $q = (string) $found['query'];
         $languages = [];
+        $homes = $this->routes->homes($site);
         foreach (array_keys($site->languages) as $code) {
+            if ($code !== $lang && !in_array((string) $code, $homes, true)) {
+                continue;
+            }
             $p = (string) Index::path($site, (string) $code);
             $to = $p . ($q === '' ? '' : '?q=' . rawurlencode($q));
             $languages[] = ['lang' => $code, 'path' => $to, 'url' => $site->url($to), 'current' => $code === $lang];
@@ -411,13 +415,21 @@ final class Renderer
             WHERE r.item_id = ? AND r.status = 200', [$itemId]);
     }
 
-    /** @return list<array{lang:string, url:string, path:string, current:bool}> */
+    /**
+     * The choice of language of a page: its own versions, and the home of a language it has none in, where that home answers.
+     * Operations::run removes the built pages of a site when its homes change.
+     * @return list<array{lang:string, url:string, path:string, current:bool}>
+     */
     private function languageLinks(Site $site, int $itemId, string $lang): array
     {
         $paths = array_column($this->published($itemId), 'path', 'lang');
+        $homes = $this->routes->homes($site);
         $out = [];
-        foreach ($site->languages as $code => $l) {
-            $path = $paths[$code] ?? ($l['prefix'] === '' ? '/' : '/' . $l['prefix']);
+        foreach (array_keys($site->languages) as $code) {
+            if (!isset($paths[$code]) && $code !== $lang && !in_array((string) $code, $homes, true)) {
+                continue;
+            }
+            $path = $paths[$code] ?? $site->home((string) $code);
             $out[] = ['lang' => $code, 'path' => $path, 'url' => $site->url($path), 'current' => $code === $lang];
         }
         return $out;

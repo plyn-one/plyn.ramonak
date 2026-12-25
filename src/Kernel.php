@@ -378,7 +378,7 @@ final class Kernel
             // the root of a site whose languages all have prefixes chooses one for the visitor: their browser's, else the
             // default (x-default); never built as a file, as it differs by visitor
             // with its query: the tags of a campaign (utm_*) reach the page the statistics count
-            $to = $site->home($site->negotiate($request->header('accept-language')));
+            $to = $site->home($site->negotiate($request->header('accept-language'), $this->routes->homes($site)));
             return new Response(302, '', ['Location' => $site->url($to) . ($request->query !== '' ? '?' . $request->query : ''),
                 'Vary' => 'Accept-Language', 'Cache-Control' => 'private, no-store']);
         }

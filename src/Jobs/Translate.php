@@ -54,6 +54,7 @@ final class Translate
         }
         $translated = $this->translator->translate($translatable, $types, (string) $source['lang'], $to, $site->declaration['glossary'][(string) $source['lang']][$to] ?? []);
         $version = $this->content->save($site, (int) $item['id'], $to, array_merge($fields, $translated), 'machine', 'ramonak/translate', (int) $source['id']);
+        $homes = $this->routes->homes($site);
         if (!$site->isFragment((string) $item['kind']) && $this->routes->pathOf((int) $item['id'], $to) === null) {
             $sourcePath = $this->routes->pathOf((int) $item['id'], (string) $source['lang']);
             if ($sourcePath === null) {
@@ -66,6 +67,9 @@ final class Translate
         }
         $this->publication->publish($site, (int) $item['id'], $to, $version, 'ramonak/translate');
         $this->cache->invalidate(['item:' . $item['id'], 'kind:' . $site->id . ':' . $item['kind']]);
+        if ($homes !== $this->routes->homes($site)) {
+            $this->cache->purgeSite($site->id); // every page offers the languages whose home answers
+        }
         return "published machine version {$version} in {$to}";
     }
 }

@@ -98,7 +98,8 @@ engine keeps compiled as PHP for OPcache. A new kind needs no migration.
 An operation is a PHP class with a name (`content.save`), an input schema, the permission it needs and one method. The same
 operations serve agents, a later administration interface and an API; none of them has logic of its own.
 
-First slice: `site.status`, `content.list`, `content.read`, `content.save` (a new version), `publication.publish`,
+First slice: `site.status`, `content.list`, `content.read`, `content.save` (a new version of the fields given; with
+`merge: true`, of those over the latest version in that language), `publication.publish`,
 `publication.rollback`, `review.add`, `route.set`, `redirect.set`, `redirect.import`, `redirect.delete`, `content.delete`, `media.add`, `translation.request`,
 `form.list`, `form.delete`, `form.release`, `form.discard`, `cache.purge`, `job.list`, `stats.summary`, `stats.breakdown`,
 `stats.visits`, `stats.robots`, `stats.health`.
@@ -175,9 +176,11 @@ like any other.
 
 A request is resolved: domain to site (an alias redirects to the primary domain), path prefix to language, path to route.
 A site may give every language its prefix (`/ru/…`, `/en/…`); then its root `/` sends a visitor (302, `Vary:
-Accept-Language`, never built as a file) to the first of their browser's languages it has, each tag looked up whole and
-then without its last part (`be-Latn-BY`, `be-Latn`, `be`), else to its default language, which a search engine also gets; the home pages name the root as `x-default`, other pages the version in the default
-language. Old addresses without a prefix are kept as 301s to their new pages. An unknown address whose last segments
+Accept-Language`, never built as a file) to the first of their browser's languages whose home is published, each tag
+looked up whole and then without its last part (`be-Latn-BY`, `be-Latn`, `be`), else to its default language, which a
+search engine also gets, or the first with a home where the default has none; the home pages name the root as
+`x-default`, other pages the version in the default language. A page offers the languages it is published in and those
+whose home is. Old addresses without a prefix are kept as 301s to their new pages. An unknown address whose last segments
 are a redirected old address (an earlier engine's copy of its pages under a language prefix, `/en/news/x` beside
 `/news/x`, or its relative links glued to the page they stood on, `/news/news/x`) answers as that old address does; one
 segment is taken so only after a language-like prefix or itself, and a page answers only at its own address. Moving a

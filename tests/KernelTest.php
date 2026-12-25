@@ -78,6 +78,13 @@ final class KernelTest extends TestCase
         return $this->op('content.save', ['item' => $key, 'lang' => 'ru', 'fields' => $fields, 'publish' => $publish]);
     }
 
+    /** The home of the site published in these languages, which its pages then offer. */
+    private function homes(string ...$langs): void
+    {
+        $this->op('content.import', ['items' => array_map(fn (string $lang): array => ['item' => 'home', 'kind' => 'home', 'lang' => $lang,
+            'path' => $lang === 'ru' ? '/' : '/' . $lang, 'origin' => $lang === 'ru' ? 'source' : 'edited', 'fields' => ['title' => $lang], 'publish' => true], $langs)]);
+    }
+
     public function testACertificateFileThatIsNotThereIsNamedBeforeAnyConnection(): void
     {
         $this->expectExceptionMessage('no file of certificate authorities at ' . $this->dir . '/none.crt');
@@ -177,6 +184,7 @@ final class KernelTest extends TestCase
 
     public function testOptionalPrastoraAdapterRendersWithoutDuplicatingCmsAuthorities(): void
     {
+        $this->homes('ru', 'en');
         $this->page('adapter-demo', 'prastora_demo', '/adapter-demo',
             ['title' => 'Prastora example', 'description' => 'A test of optional modules']);
         $body = $this->get('/adapter-demo')->body;
@@ -313,10 +321,11 @@ final class KernelTest extends TestCase
         $old = $this->get('/services/services/asylum/');
         $this->assertSame([301, 'https://example.test/uslugi/asylum'], [$old->status, $old->headers['Location']],
             'an old address with a slash at its end is redirected in one hop, as search engines need');
+        $this->homes('ru', 'en');
         $missing = $this->get('/be/nothing-here');
         $this->assertSame(404, $missing->status);
         $this->assertStringContainsString('<a href="/">ru</a> <a href="/be" aria-current="true">be</a> <a href="/en">en</a>', $missing->body,
-            'a missing page switches language to the home of each language');
+            'a missing page switches language to the home of each language that has one');
         $this->assertSame(405, $this->get('/uslugi/asylum', method: 'DELETE')->status);
     }
 

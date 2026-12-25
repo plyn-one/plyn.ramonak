@@ -87,7 +87,11 @@ final class Operations
             return $this->{$method}($site, $actor, $input);
         }
         return $this->db->tx(function () use ($site, $actor, $name, $method, $input): array {
+            $homes = $this->routes->homes($site);
             $result = $this->{$method}($site, $actor, $input);
+            if ($homes !== $this->routes->homes($site)) {
+                $this->cache->purgeSite($site->id); // every page offers the languages whose home answers
+            }
             $this->db->insert('INSERT INTO event (site_id, actor, operation, subject, data, created_at) VALUES (?, ?, ?, ?, ?, ?)',
                 [$site->id, $actor->label(), $name, isset($input['item']) ? (string) $input['item'] : ($input['path'] ?? null),
                     json_encode(['input' => self::summary($input), 'result' => $result], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $this->db->now()]);
@@ -201,6 +205,14 @@ final class Operations
         $fields = self::need($input, 'fields');
         if (!is_array($fields)) {
             throw new OperationError('input_invalid', 'fields is an object');
+        }
+        if (!is_bool($input['merge'] ?? false)) {
+            throw new OperationError('input_invalid', 'merge is true or false');
+        }
+        if ($input['merge'] ?? false) {
+            // the fields given over those of the latest version in this language; null or '' takes one away
+            $fields += array_intersect_key((array) ($this->content->latest((int) $item['id'], $lang)['fields'] ?? []),
+                (array) ($site->kind((string) $item['kind'])['fields'] ?? []));
         }
         [$fields, $dated] = $this->dated($site, $item, $lang, $fields, (string) ($input['updated'] ?? 'auto'));
         $version = $this->content->save($site, (int) $item['id'], $lang, $fields, $origin, $actor->label());

@@ -130,6 +130,7 @@ final class SearchTest extends TestCase
     public function testTheResultsPageIsTheSitesOwnAndClosedToSearchEngines(): void
     {
         $this->fixture();
+        $this->op('content.import', ['items' => [['item' => 'home', 'kind' => 'home', 'lang' => 'en', 'path' => '/en', 'fields' => ['title' => 'Home'], 'publish' => true]]]);
         $r = $this->get('/search', 'q=' . rawurlencode('экстрадиция'));
         $this->assertSame(200, $r->status);
         $this->assertSame('noindex, follow', $r->headers['X-Robots-Tag']);

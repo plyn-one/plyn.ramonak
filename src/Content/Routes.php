@@ -62,6 +62,24 @@ final class Routes
         return $site->home($lang);
     }
 
+    /**
+     * The languages whose home a visitor can be led to: a page published there, or a redirect. A language declared and not
+     * yet filled is not among them.
+     * @return list<string> in the order of the site
+     */
+    public function homes(Site $site): array
+    {
+        $langs = array_map('strval', array_keys($site->languages));
+        $paths = array_map(fn (string $lang): string => $site->home($lang), $langs);
+        if ($paths === []) {
+            return [];
+        }
+        $answering = array_flip(array_column($this->db->all('SELECT r.path FROM route r LEFT JOIN publication p ON p.item_id = r.item_id AND p.lang = r.lang AND p.current = 1
+            WHERE r.site_id = ? AND r.path IN (' . implode(',', array_fill(0, count($paths), '?')) . ') AND (r.status IN (301, 302) OR (r.status = 200 AND p.id IS NOT NULL))',
+            [$site->id, ...$paths]), 'path'));
+        return array_values(array_filter($langs, fn (string $lang): bool => isset($answering[$site->home($lang)])));
+    }
+
     /** The path an item answers at in a language, if it has one. */
     public function pathOf(int $itemId, string $lang): ?string
     {
