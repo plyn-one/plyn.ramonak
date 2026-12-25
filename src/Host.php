@@ -21,7 +21,7 @@ final class Host
         $off = array_values(array_filter(array_map('trim', explode(',', (string) ini_get('disable_functions')))));
         $runs = function_exists('proc_open');
         $extensions = [];
-        foreach (['pdo_mysql', 'pdo_sqlite', 'mbstring', 'curl', 'gd', 'imagick'] as $name) {
+        foreach (['pdo_mysql', 'pdo_sqlite', 'mbstring', 'curl', 'gd', 'imagick', 'dom', 'fileinfo'] as $name) {
             $extensions[$name] = extension_loaded($name);
         }
         // the backup runs its two programs from where the installation names them, such as a restic of the account's own
@@ -38,6 +38,8 @@ final class Host
                 'open_basedir' => (string) ini_get('open_basedir') ?: null, 'memory_limit' => (string) ini_get('memory_limit')],
             'extensions' => $extensions,
             'avif' => function_exists('imageavif'),
+            // Imagick may be there and draw no SVG: null where it is not there at all
+            'imagick_svg' => $extensions['imagick'] ? \Imagick::queryFormats('SVG') !== [] : null,
             'programs' => $programs,
             'crontab' => $runs ? self::crontab(self::run(['crontab', '-l'])) : null,
             'files' => ['folder' => $folder, 'system' => $files, 'shared' => $files === null ? null : (bool) preg_match(self::SHARED, $files)],
@@ -59,6 +61,10 @@ final class Host
             ['proc_open', 'releases and backups; what depends on it was not looked at', !$runs],
             ['curl of PHP', 'machine translation, IndexNow and search by meaning', !$extensions['curl']],
             ['AVIF in GD', 'pictures of the media library', !$found['avif']],
+            ['imagick', 'icons of a site made from its SVG, and pictures turned upright by their EXIF', !$extensions['imagick']],
+            ['SVG in Imagick', 'icons of a site made from its SVG', $found['imagick_svg'] === false],
+            ['dom', 'SVG in the media library, and the styles of the first screen', !$extensions['dom']],
+            ['fileinfo', 'files added to the media library', !$extensions['fileinfo']],
             ['curl and tar', 'releases', $runs && (!$programs['curl'] || !$programs['tar'])],
             ['composer', 'a release that changes the libraries', $runs && !$programs['composer']],
             ['restic', 'backups', $runs && !$programs['restic']],

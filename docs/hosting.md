@@ -1,9 +1,34 @@
 # The hostings tried, and what none of them says of itself
 
 What a server gives the engine it answers itself: `php bin/ramonak host:check` in the unpacked engine, before an
-installation too. It names the PHP that runs it; the PHP of the web and another version of the command line are asked
-apart. Here stands only what no command on the server tells, each with where it was read and when. The installations of an
-owner are described in the owner's own place.
+installation too. Another version of PHP on the command line is asked by its own path, as
+`/opt/alt/php83/usr/bin/php bin/ramonak host:check`; the PHP of the web is asked as told below. Here stands only what no
+command on the server tells, each with where it was read and when. The installations of an owner are described in the
+owner's own place.
+
+## The PHP of the web
+
+It may have another version, other extensions and limits than the command line, and on some hostings it runs on another
+machine. It is asked by a file of a name nobody guesses in the document root, opened once in the browser or by curl and
+deleted at once, as its answer tells strangers about the server:
+
+```sh
+f=check-$(openssl rand -hex 16).php   # in the document root; /home/me/ramonak/current is the unpacked engine
+cat > "$f" <<'PHP'
+<?php
+foreach (['Host', 'Process', 'Config'] as $class) {
+    require '/home/me/ramonak/current/src/' . $class . '.php';
+}
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+echo json_encode(Ramonak\Host::look(__DIR__), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+PHP
+curl -s "https://<the domain>/$f"; rm "$f"
+```
+
+Compare `php`, `extensions`, `avif` and `lacks` with the answer of the command line. The programs and `crontab` matter
+only there, as releases, tasks and backups run from it. No answer, or an error 500, most often means `open_basedir`: the
+PHP of the web may not read the folder of the engine.
 
 ## Uberspace
 
@@ -46,6 +71,9 @@ owner are described in the owner's own place.
 
 - The smallest plan, MD1: 200 zl a year, 110 for half a year or 20 a month, with tax, often at a discount; 25 GB, SSH.
   [Prices](https://www.mydevil.net/nasza-oferta/), 25 December 2026.
+- A trial of MD1 lasts 14 days, for 1 zl. Tried 24 December 2026.
+- SSH lets in some addresses of Cloudflare and not others, so Klučnik, which comes from a new one each time, is refused now
+  and then (`ssh_connect_failed`): `reach` of the tool `hosting` goes through another target. Tried 25 December 2026.
 - Tasks by `crontab` or the panel. [Help](https://pomoc.mydevil.net/Cron/), 25 December 2026.
 - The access log lies in `~/domains/<domain>/logs/access/`, up to 90 days.
   [Help](https://pomoc.mydevil.net/Logi/), 25 December 2026. It names neither the host (`stats.host`) nor the language of the

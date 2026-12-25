@@ -34,6 +34,17 @@ final class HostTest extends TestCase
         $this->assertFalse($lacks($unnamed));
     }
 
+    public function testAnExtensionThePicturesNeedIsLackedWhereItIsNotThere(): void
+    {
+        $found = Host::look(__DIR__);
+        $lacked = array_column($found['lacks'], 'what');
+        foreach (['imagick', 'dom', 'fileinfo'] as $name) {
+            $this->assertSame(!extension_loaded($name), in_array($name, $lacked, true), $name);
+        }
+        $this->assertSame($found['imagick_svg'] === false, in_array('SVG in Imagick', $lacked, true));
+        $this->assertSame(extension_loaded('imagick'), $found['imagick_svg'] !== null);
+    }
+
     public function testTheProgramsOfTheBackupAreThoseTheInstallationNames(): void
     {
         $restic = fn (string $path) => Host::look(__DIR__, new Config(['backup' => ['restic' => $path]]))['programs']['restic'];
