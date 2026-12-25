@@ -29,6 +29,12 @@ final class Config
         return $this->values[$key] ?? $default;
     }
 
+    /** @return array<string,mixed> */
+    public function all(): array
+    {
+        return $this->values;
+    }
+
     public function require(string $key): mixed
     {
         if (!array_key_exists($key, $this->values)) {

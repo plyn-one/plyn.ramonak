@@ -22,6 +22,11 @@ declare(strict_types=1);
 //   storage:create <kind> <task> <purpose>  create work, backup or migration workspace
 //   storage:finish <id>           complete workspace and start retention
 //   storage:prune --dry-run|--apply  preview or remove expired completed work
+//   move:export <task> [--public=assets,...]  the whole installation as a package for another host, in a private workspace:
+//                                 its rows whatever the database, sites, media and the named parts of the document root
+//   move:import <package>         a package into an empty installation of the same release (docs/moving.md)
+//   move:answers <site>           what every address of a site answers, to keep before a move
+//   move:compare <before.json> <after.json>  the addresses two sets of answers differ on; exit 1 where there are any
 //   cache:purge [site]            remove a site's built pages, or every site's
 //   release <commit> [--by=name]  build the release of that commit of plyn-one/plyn.ramonak beside the running one, migrate,
 //                                 write the document root's .htaccess, switch current, purge, check every site's home and go
@@ -86,6 +91,12 @@ try {
         } catch (Ramonak\OperationError $e) { throw $e; }
         catch (Throwable $e) { throw new Ramonak\OperationError('backup_failed', 'Backup operation failed; private diagnostics withheld', 500); }
         exit(0);
+    }
+    if (($args[0] ?? '') === 'move:compare') {
+        [$before, $after] = array_map(static fn ($f) => json_decode((string) file_get_contents($f), true, 16, JSON_THROW_ON_ERROR), [$args[1] ?? '', $args[2] ?? '']);
+        $differ = Ramonak\Move::differences($before, $after);
+        $out(['addresses' => count($before + $after), 'differ' => $differ ?: new stdClass()]);
+        exit($differ ? 1 : 0);
     }
     $kernel = new Kernel($config);
     switch ($args[0] ?? '') {
@@ -184,6 +195,33 @@ try {
             } finally {
                 flock($lock, LOCK_UN);
                 fclose($lock);
+            }
+            break;
+        case 'move:export':
+        case 'move:import':
+        case 'move:answers':
+            $move = new Ramonak\Move($kernel, dirname(__DIR__) . '/migrations');
+            if ($args[0] === 'move:answers') {
+                $out($move->answers($kernel->sites->byKey($args[1] ?? '') ?? throw new InvalidArgumentException('move:answers <site>')));
+                break;
+            }
+            // the files and rows of a package are of one state: no release or site deploy runs meanwhile
+            $lockPath = $installation . '/var/release.lock';
+            if (is_link($lockPath) || !($lock = fopen($lockPath, 'c+')) || !flock($lock, LOCK_EX | LOCK_NB)) {
+                throw new Ramonak\OperationError('move_busy', 'A release or a backup is running: try again when it ends', 409);
+            }
+            if ($args[0] === 'move:import') {
+                $out($move->import(rtrim($args[1] ?? throw new InvalidArgumentException('move:import <package>'), '/')));
+                break;
+            }
+            $public = str_starts_with($args[2] ?? '', '--public=') ? array_values(array_filter(explode(',', substr($args[2], 9)))) : [];
+            $storage = new Ramonak\Storage((string) $config->require('var_dir'), $installation);
+            $workspace = $storage->create('migration', $args[1] ?? throw new InvalidArgumentException('move:export <task> [--public=assets,...]'), 'The installation packed for another host');
+            try {
+                $out($move->export($workspace['path'], $public) + ['workspace' => $workspace['id']]);
+            } catch (Throwable $e) {
+                $storage->finish($workspace['id']);
+                throw $e;
             }
             break;
         case 'op':
@@ -336,7 +374,7 @@ try {
             $out(['written' => $file, 'experimental' => $config->experimental(), 'host_folders' => $config->get('host_folders', [])]);
             break;
         default:
-            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot> | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | resources:status <site> | resources:adopt/detach/restore/export <site> <json|-> | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site> | site:rollback-assets <site>\n");
+            fwrite(STDERR, "ramonak: migrate | site:sync <site> | jobs:run [limit] | op <site> <operation> [json|-] | media:add <site> <file>... | search:sync [limit] | search:embed [limit] | backup:init | backup:run | backup:due | backup:status | backup:verify | backup:restore <snapshot> | storage:status | storage:create <kind> <task> <purpose> | storage:finish <id> | storage:prune --dry-run|--apply | resources:status <site> | resources:adopt/detach/restore/export <site> <json|-> | move:export <task> [--public=assets,...] | move:import <package> | move:answers <site> | move:compare <before.json> <after.json> | cache:purge [site] | htaccess | release <commit> | release:rollback | release:status | release:prune --dry-run|--apply | site:deploy <site> <dir> | site:deploy-assets <site> <dir> | site:rollback <site> | site:rollback-assets <site>\n");
             exit(2);
     }
 } catch (Ramonak\OperationError $e) {
