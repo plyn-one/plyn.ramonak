@@ -145,7 +145,17 @@ final class Direct
 
     private function client(Site $site, Request $request, int $now): string
     {
-        return hash_hmac('sha256', $site->id . "\n" . $request->client . "\n" . (string) $request->header('user-agent'), $this->key($this->stats->day($now)));
+        return hash_hmac('sha256', $site->id . "\n" . self::network($request->client) . "\n" . (string) $request->header('user-agent'), $this->key($this->stats->day($now)));
+    }
+
+    /** The network of an address (its first 16 bits, of IPv6 48): phones and VPNs change the rest within one visit. */
+    private static function network(string $address): string
+    {
+        $raw = (string) @inet_pton($address);
+        if (str_starts_with($raw, str_repeat("\0", 10) . "\xff\xff")) {
+            $raw = substr($raw, 12);   // IPv4 written as IPv6
+        }
+        return bin2hex(substr($raw, 0, strlen($raw) === 4 ? 2 : 6));
     }
 
     /** The random key of a day; the first request of a day overwrites the key of the day before. */

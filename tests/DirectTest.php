@@ -19,6 +19,7 @@ final class DirectTest extends TestCase
     private const IP = '198.51.100.77';
 
     private string $dir;
+    private string $ip = self::IP;
     private Kernel $k;
     private Site $site;
 
@@ -58,7 +59,7 @@ final class DirectTest extends TestCase
     private function post(string $path, array $query, array $headers = [], string $body = ''): int
     {
         return $this->k->handle(new Request('POST', 'example.test', $path, http_build_query($query),
-            $headers + ['user-agent' => self::CHROME, 'origin' => 'https://example.test'], $body, true, self::IP))->status;
+            $headers + ['user-agent' => self::CHROME, 'origin' => 'https://example.test'], $body, true, $this->ip))->status;
     }
 
     private function send(bool $person): void
@@ -104,6 +105,23 @@ final class DirectTest extends TestCase
         $this->assertSame(1, $run['days_summed'], 'the days are summed without any log');
         $rows = $this->k->operations->run($this->site, new Actor('m-1', 'staff', 'claude'), 'stats.breakdown', ['dimension' => 'entry'])['rows'];
         $this->assertSame([['/en', 1, 1]], array_map(fn ($r) => [$r['value'], $r['visits'], $r['leads']], $rows));
+    }
+
+    public function testAnAddressChangedWithinItsNetworkKeepsTheVisit(): void
+    {
+        foreach (['198.51.7.1', '::ffff:198.51.9.9', '2001:db8:1:2::1', '2001:db8:1:3::9', '203.0.113.5'] as $this->ip) {
+            $this->post('/_ramonak/seen', ['p' => '/en']);
+        }
+        $this->assertSame([1, 2, 2], array_column($this->visits(), 'pages'));
+    }
+
+    public function testASettingChangedIsSeenAtOnceWhateverTheCompiledSiteHolds(): void
+    {
+        $this->k->sites->byKey('example');
+        $file = $this->dir . '/sites/example/site.json';
+        file_put_contents($file, json_encode(['visits' => false] + json_decode((string) file_get_contents($file), true)));
+        clearstatcache();
+        $this->assertFalse($this->kernel([])->sites->byKey('example')->declaration['visits']);
     }
 
     public function testAMessageIsNotDatedByItsVisit(): void

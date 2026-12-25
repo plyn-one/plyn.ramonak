@@ -73,8 +73,11 @@ final class Sites
     public function byKey(string $key): ?Site
     {
         $file = $this->compiled($key);
+        $declared = $this->sitesDir . '/' . $key . '/site.json';
+        $of = @filemtime($declared) . '-' . @filesize($declared);
         $data = is_file($file) ? require $file : null;
-        if (!is_array($data)) {
+        // OPcache may hold the file of before a deploy some seconds more: a page built from it would stay built so
+        if (!is_array($data) || ($data['of'] ?? null) !== $of) {
             $row = $this->db->one('SELECT * FROM site WHERE site_key = ?', [$key]);
             if ($row === null) {
                 return null;
@@ -87,8 +90,8 @@ final class Sites
             foreach ($this->db->all('SELECT domain, role FROM site_domain WHERE site_id = ? ORDER BY role, domain', [$row['id']]) as $d) {
                 $domains[$d['domain']] = $d['role'];
             }
-            $declaration = json_decode((string) file_get_contents($this->sitesDir . '/' . $key . '/site.json'), true);
-            $data = ['id' => (int) $row['id'], 'key' => $key, 'default' => (string) $row['default_language'], 'indexable' => (bool) $row['indexable'],
+            $declaration = json_decode((string) file_get_contents($declared), true);
+            $data = ['of' => $of, 'id' => (int) $row['id'], 'key' => $key, 'default' => (string) $row['default_language'], 'indexable' => (bool) $row['indexable'],
                 'languages' => $languages, 'domains' => $domains, 'declaration' => $declaration];
             // compiled once, then served from OPcache: no JSON or queries for the site on later requests
             @mkdir(dirname($file), 0750, true);
