@@ -39,7 +39,8 @@ final class Release
     /**
      * A site's files (its site.json and templates, from its owner's repository) put in place of the running ones, under the
      * same lock and log as a release of the engine: the new files are copied beside the running ones, switched in, the
-     * site's row synced from its site.json and its built pages removed; if a site that answered before does not after,
+     * site's row synced from its site.json, the .htaccess of the document root written when its policy makes it differ, and
+     * its built pages removed; if a site that answered before does not after,
      * the running files come back by themselves. The files replaced are kept in var/sites/<site>/ (the last ones, as
      * releases), so site:rollback returns to them.
      * @return array<string,mixed>
@@ -351,12 +352,16 @@ final class Release
         return $to;
     }
 
-    /** The site's row from its site.json, then its built pages removed, by the running release. */
+    /** The site's row from its site.json, the .htaccess that follows from it, then its built pages removed, by the running release. */
     private function refreshSite(string $key): void
     {
         $current = $this->base . '/releases/' . $this->current();
-        if (($this->run)($current, ['site:sync', $key]) !== 0 || ($this->run)($current, ['cache:purge', $key]) !== 0) {
-            throw new OperationError('site_refresh', 'Site synchronization or cache invalidation failed', 500);
+        if (($this->run)($current, ['site:sync', $key]) !== 0) {
+            throw new OperationError('site_refresh', 'Site synchronization failed', 500);
+        }
+        $this->writeHtaccess($current);
+        if (($this->run)($current, ['cache:purge', $key]) !== 0) {
+            throw new OperationError('site_refresh', 'Cache invalidation failed', 500);
         }
     }
 
@@ -597,7 +602,7 @@ final class Release
     private function writeHtaccess(string $dir): ?string
     {
         if (($this->run)($dir, ['htaccess']) !== 0 || !is_file($dir . '/public/.htaccess')) {
-            throw new OperationError('release_htaccess', "The release could not write its .htaccess: current is unchanged", 500);
+            throw new OperationError('release_htaccess', "The release could not write its .htaccess", 500);
         }
         $new = (string) file_get_contents($dir . '/public/.htaccess');
         $file = $this->documentRoot . '/.htaccess';
@@ -607,7 +612,10 @@ final class Release
         }
         $saved = null;
         if ($old !== null) {
-            $saved = $this->base . '/var/htaccess.' . gmdate('Ymd\THis\Z');
+            $saved = $time = $this->base . '/var/htaccess.' . gmdate('Ymd\THis\Z');
+            for ($n = 2; file_exists($saved); $n++) {
+                $saved = $time . '-' . $n; // a deploy that goes back at once must not take the place of the first
+            }
             file_put_contents($saved, $old);
         }
         $this->replace($file, $new);

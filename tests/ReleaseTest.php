@@ -23,6 +23,8 @@ final class ReleaseTest extends TestCase
     /** @var ?\Closure(): array<string,string> what does not answer, when a test of a site's files decides it */
     private ?\Closure $siteProbe = null;
 
+    private bool $policyOfSite = false;
+
     protected function setUp(): void
     {
         $this->base = sys_get_temp_dir() . '/ramonak-release-' . bin2hex(random_bytes(4));
@@ -68,6 +70,9 @@ final class ReleaseTest extends TestCase
                 }
                 if ($args === ['htaccess']) {
                     copy($release . '/rules', $release . '/public/.htaccess');
+                    if ($this->policyOfSite) {
+                        file_put_contents($release . '/public/.htaccess', 'policy ' . $this->siteWord() . "\n");
+                    }
                 }
                 return 0;
             },
@@ -192,7 +197,7 @@ final class ReleaseTest extends TestCase
         $result = $this->release()->site('demo', $this->siteFiles($this->base . '/up/1', 'new'), 'test');
         $this->assertSame('new', $this->siteWord());
         $this->assertSame('old', file_get_contents($result['kept'] . '/templates/home.twig'), 'the running files are kept');
-        $this->assertSame(['aaaaaaaaaaaa site:sync demo', 'aaaaaaaaaaaa cache:purge demo'], $this->ran, 'its row synced and its pages removed by the running release');
+        $this->assertSame(['aaaaaaaaaaaa site:sync demo', 'aaaaaaaaaaaa htaccess', 'aaaaaaaaaaaa cache:purge demo'], $this->ran, 'its row synced and its pages removed by the running release');
         $this->assertStringContainsString('"result":"site_released"', (string) file_get_contents($this->base . '/var/releases.log'));
         $this->assertTrue($this->release()->site('demo', $this->base . '/up/1', 'test')['unchanged'], 'the same files again change nothing');
         $this->assertSame([], glob($this->base . '/sites/.demo.new-*'), 'nothing staged is left');
@@ -210,6 +215,41 @@ final class ReleaseTest extends TestCase
         }
         $this->assertSame('old', $this->siteWord());
         $this->assertCount(1, glob($this->base . '/var/sites/demo/*-failed'), 'the failed files are kept to look at');
+    }
+
+    private function htaccess(): string
+    {
+        return (string) file_get_contents($this->root . '/.htaccess');
+    }
+
+    public function testASiteDeployedWithAnotherPolicyWritesTheHtaccess(): void
+    {
+        $this->policyOfSite = true;
+        $this->siteFiles($this->base . '/sites/demo', 'old');
+        file_put_contents($this->root . '/.htaccess', "policy old\n");
+        $this->release()->site('demo', $this->siteFiles($this->base . '/up/1', 'new'), 'test');
+        $this->assertSame("policy new\n", $this->htaccess());
+        $kept = glob($this->base . '/var/htaccess.*');
+        $this->assertCount(1, $kept);
+        $this->assertSame("policy old\n", file_get_contents($kept[0]), 'the one before is kept');
+        $this->release()->siteRollback('demo', 'test');
+        $this->assertSame("policy old\n", $this->htaccess(), 'a rollback brings the policy back');
+    }
+
+    public function testAPolicyThatBreaksTheSiteGoesBackWithItsFiles(): void
+    {
+        $this->policyOfSite = true;
+        $this->siteFiles($this->base . '/sites/demo', 'old');
+        file_put_contents($this->root . '/.htaccess', "policy old\n");
+        $this->siteProbe = fn (): array => $this->htaccess() === "policy bad\n" ? ['demo.example' => '500'] : [];
+        try {
+            $this->release()->site('demo', $this->siteFiles($this->base . '/up/1', 'bad'), 'test');
+            $this->fail('a policy that breaks the site is kept');
+        } catch (OperationError $e) {
+            $this->assertSame('site_failing', $e->error);
+        }
+        $this->assertSame("policy old\n", $this->htaccess());
+        $this->assertContains("policy old\n", array_map('file_get_contents', glob($this->base . '/var/htaccess.*')), 'the first is not written over');
     }
 
     public function testASiteGoesBackToItsEarlierFiles(): void
