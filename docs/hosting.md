@@ -52,6 +52,13 @@ PHP of the web may not read the folder of the engine.
   [Help](https://www.hostinger.com/support/1583245-how-to-connect-to-a-hosting-plan-via-ssh-in-hostinger/), 25 December 2026.
 - A `favicon.ico` that is no file of the document root is answered 404, though with the icon the engine draws: save that
   answer there as a file once. Tried 25 December 2026.
+- After 20 new connections to MariaDB in one second, of all sites of the account together, every further one is refused
+  ("Operation not permitted") until a second is quiet; `~/.logs/mysql_connection_limit.log` tells of it. An application
+  that asks much at once, as the first page of Matomo does, must space its requests. SQLite knows no such limit. Tried 26
+  December 2026.
+- A certificate asked for before DNS leads there fails and waits for a retry, for up to hours, during which a site with
+  HSTS does not open. After the switch of DNS, `install_certificate` of Klucnik's tool `hostinger` asks anew, answered in
+  half a minute. Tried 26 December 2026.
 - What an owner pays and until when: the tool `hostinger` of the owner's Klucnik.
 
 ## alwaysdata
