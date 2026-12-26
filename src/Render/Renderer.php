@@ -147,6 +147,10 @@ final class Renderer
         if (\Ramonak\Stats\Direct::declared($site)) {
             $html = self::script($html, '/_ramonak/seen.js', 'Stats/seen.js');
         }
+        // the last script of the page: a Matomo that counts it too, asked for once the page has loaded
+        if (($matomo = \Ramonak\Stats\Matomo::of($site)) !== null) {
+            $html = self::script($html, '/_ramonak/matomo.js', 'Stats/matomo.js', " data-matomo=\"{$matomo['url']}\" data-site=\"{$matomo['site']}\"");
+        }
         // after everything that changes the head: the hashes are of the styles as they are sent
         if ($this->csp !== null) {
             $html = $this->csp->meta($site, $html);

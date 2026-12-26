@@ -74,6 +74,19 @@ final class Direct
         return true;
     }
 
+    /** A page of the site tells that a Matomo counted the visit it is in (matomo.js, Matomo). */
+    public function measured(Site $site, Request $request): bool
+    {
+        if (!self::own($site, $request)) {
+            return false;
+        }
+        $visit = $this->visit($site, $request, $this->db->now());
+        if ($visit !== null) {
+            $this->db->exec('UPDATE stat_visit SET matomo = 1 WHERE id = ? AND matomo = 0', [$visit['id']]);
+        }
+        return true;
+    }
+
     /** A click a page told of (clicks.js), of a visit of today. */
     public function click(Site $site, Request $request, string $name, string $page): void
     {
@@ -135,11 +148,12 @@ final class Direct
         $this->geo ??= GeoIp::open((string) ($this->stats->config['geoip'] ?? ''));
         $agent = Classify::agent((string) $request->header('user-agent'));
         $day = $this->stats->day($at);
-        $id = $this->db->insert('INSERT INTO stat_visit (site_id, client, started_at, ended_at, day, lang, source, source_name, referrer, campaign, country, device, os, browser, medium, term, content)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        $id = $this->db->insert('INSERT INTO stat_visit (site_id, client, started_at, ended_at, day, lang, source, source_name, referrer, campaign, country, device, os, browser, medium, term, content, matomo)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$site->id, $this->client($site, $request, $this->db->now()), $at, $at, $day, $lang, $source['source'], mb_substr($source['source_name'], 0, 100), mb_substr($source['referrer'], 0, 191),
                 mb_substr($source['campaign'], 0, 191), $this->geo?->country($request->client) ?? '', $agent['device'], $agent['os'], $agent['browser'],
-                mb_substr($source['medium'] ?? '', 0, 100), mb_substr($source['term'] ?? '', 0, 191), mb_substr($source['content'] ?? '', 0, 191)]);
+                mb_substr($source['medium'] ?? '', 0, 100), mb_substr($source['term'] ?? '', 0, 191), mb_substr($source['content'] ?? '', 0, 191),
+                Matomo::of($site) === null ? null : 0]);
         return ['id' => $id, 'day' => $day, 'pages' => 0, 'ended_at' => $at];
     }
 

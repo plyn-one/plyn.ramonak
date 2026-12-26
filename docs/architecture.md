@@ -156,6 +156,16 @@ joining hash is removed when its day is over, so one person on two days is two v
 ended with a message, with no link to it and without its exact moment; one held as doubtful is not counted, and
 released it is mailed, not counted. A browser that runs no script is not counted.
 
+A Matomo of the owner can count such a site beside the engine, to compare the two: `"matomo": {"url":
+"https://stats.example.org", "site": 3, "dimension": 1}` in site.json. The last script of each page
+(`/_ramonak/matomo.js`) asks for Matomo's own only once the page has loaded and the browser is idle, sets no cookie, and
+tells the site when Matomo has answered that the page is counted; the policy of the pages lets in exactly that script and
+its address. Of a visit Matomo did not count, since a browser blocks it or the page was left too soon, the engine tells it
+half an hour after its end (`src/Stats/Matomo.php`): the pages, their time, a form sent, the country and where it came
+from, not the address or the browser. The visit dimension marks it `told by the site`, so that a comparison can leave it
+out. This needs a token of Matomo that may write (config `matomo`, by site key); without one only the script counts. The
+privacy settings of Matomo (the address cut, days kept) are its own.
+
 vynik: the same statistics as pages for people at `vynik.<domain of a site>` (`src/Vynik`, `templates/vynik`), drawn on
 the server with no script. A person enters with a pass from the owner's Klucnik (config `vynik`: `klucnik`, or `sites.<site
 key>`), which lets them in and knows who may see which site: base64url JSON `{v, site, host, member, name, state, exp}` and

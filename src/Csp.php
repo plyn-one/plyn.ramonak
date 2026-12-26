@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Ramonak;
 
+use Ramonak\Stats\Matomo;
+
 /**
  * The Content-Security-Policy of the sites: which scripts and styles a browser runs on a page.
  *
@@ -23,7 +25,7 @@ namespace Ramonak;
  * may hand a string to a sink that turns it into markup or code (innerHTML, document.write, eval, a script's src), and
  * no policy may be made to allow it (trusted-types 'none'), so a DOM-based XSS in a script of the site, or of a widget
  * it takes in later, is stopped by the browser. A site whose scripts need a policy names it in site.json csp
- * "trusted-types": ["its-name"].
+ * "trusted-types": ["its-name"]. What the script of a Matomo needs is added by site.json matomo itself (Stats\Matomo).
  */
 final class Csp
 {
@@ -90,7 +92,7 @@ final class Csp
     /** The header's policy: the defaults, the site's own sources added. */
     public function policy(Site $site): string
     {
-        $own = $this->declared($site);
+        $own = array_merge_recursive($this->declared($site), Matomo::sources($site));
         $d = ['default-src' => ["'self'"]];
         foreach (self::DIRECTIVES as $name => $base) {
             $sources = array_merge($base, $name === 'script-src' ? $this->engineScripts() : [], $own[$name] ?? []);

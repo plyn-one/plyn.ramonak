@@ -37,6 +37,7 @@ use Ramonak\Search\Meaning;
 use Ramonak\Search\Mcp;
 use Ramonak\Stats\Collect;
 use Ramonak\Stats\Direct;
+use Ramonak\Stats\Matomo;
 use Ramonak\Stats\Stats;
 use Ramonak\Vynik\Pass;
 use Ramonak\Vynik\Vynik;
@@ -68,6 +69,8 @@ final class Kernel
     public readonly Stats $stats;
     /** the visits the pages of a site tell of themselves (site.json visits) */
     public readonly Direct $direct;
+    /** the visits a Matomo of the owner is told of (site.json matomo, config matomo) */
+    public readonly Matomo $matomo;
     /** @var (\Closure(string):?string)|null a stand-in for fetching a URL (covers of videos), for tests */
     public ?\Closure $fetch = null;
     private ?Renderer $renderer = null;
@@ -103,6 +106,7 @@ final class Kernel
             (string) $config->get('forms_salt', hash('sha256', $var . 'stats')));
         $this->operations->stats = $this->stats;
         $this->direct = new Direct($this->db, $this->stats, $this->routes, $var);
+        $this->matomo = new Matomo($this->db, (array) $config->get('matomo', []));
         $this->videos = new Videos($this->db, $this->queue, fn (string $url): ?string => ($this->fetch ?? self::fetch(...))($url));
         $this->translator = $translator ?? $this->configuredTranslator();
     }
@@ -152,6 +156,9 @@ final class Kernel
         }
         try {
             $result = $this->stats->configured() ? (new Collect($this->db, $this->sites, $this->stats))->run() : [];
+            if (($told = $this->matomo->tell($telling)) > 0) {
+                $result['matomo_told'] = $told;
+            }
             $this->direct->forget($telling);
             $result['days_summed'] = $this->stats->aggregate();
             $mark = $var . '/stats-expired';
@@ -334,6 +341,13 @@ final class Kernel
         }
         if ($request->path === '/_ramonak/seen' && Direct::declared($site)) {
             return new Response($request->method === 'POST' && $this->direct->seen($site, $request) ? 204 : 400, '', ['Cache-Control' => 'no-store']);
+        }
+        if ($request->path === '/_ramonak/matomo.js') {
+            return new Response(200, (string) file_get_contents(__DIR__ . '/Stats/matomo.js'),
+                ['Content-Type' => 'text/javascript; charset=utf-8', 'Cache-Control' => 'public, max-age=604800']);
+        }
+        if ($request->path === '/_ramonak/measured' && Matomo::of($site) !== null) {
+            return new Response($request->method === 'POST' && $this->direct->measured($site, $request) ? 204 : 400, '', ['Cache-Control' => 'no-store']);
         }
         if ($request->path === '/_ramonak/click') {
             // a click a page tells of (clicks.js): kept at once where the site tells its visits itself, else answered and
